@@ -1,6 +1,7 @@
 ---
 name: gen-memwrap
-description: 从 Excel 生成统一 memory wrap RTL，并附带 sky130 OpenRAM / nangate45 FakeRAM 的 lib/lef。
+description: >-
+  从 Excel 生成统一 memory wrap RTL，并附带 sky130 OpenRAM / nangate45 FakeRAM 的 lib/lef。
   Use when: building SRAM/TPRAM/FIFO wrappers for open-source PDK flows from a mem config workbook.
 ---
 

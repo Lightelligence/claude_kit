@@ -86,4 +86,4 @@ emitted run ID and fingerprint to `update_state.py` when closing `verif` or
 - If the project provides a registered or documented `soc-ai-kb` lookup, use it when relevant to a lint diagnostic. Otherwise reason from the tool report, RTL and local coding rules; do not invent a missing knowledge-base tool or block triage on it.
 - Lint fixes are review-gated: propose the root cause, supporting report lines, and a concrete patch plan to the user. Do not apply a final RTL fix, waiver, or severity downgrade until the user confirms. Temporary repro edits must be clearly marked and restored before any commit.
 
-For Verilog code review, read `.claude/rules/04_verilog_coding_style.md` (project coding rule; companion short contract is `.claude/rules/04_coding_style.md`) and report mandatory (M), should (S), and recommend (R) findings with file/line evidence.
+For Verilog code review, read `.claude/rules/04_coding_style.md` (project coding contract; it points to the cached lowRISC style guides) and report mandatory (M), should (S), and recommend (R) findings with file/line evidence.
