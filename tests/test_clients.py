@@ -349,6 +349,16 @@ class ProjectClientsSyncTests(unittest.TestCase):
         res2 = sync_project_clients(self.root)
         self.assertEqual(res2["changed"], [])
 
+    def test_agents_md_only_project_bridge_references_agents_md(self):
+        (self.root / "CLAUDE.md").unlink()
+        (self.root / "AGENTS.md").write_text("# Consolidated AGENTS\n", encoding="utf-8")
+        (self.root / ".claude/CLAUDE.md").write_text("# Contract\n", encoding="utf-8")
+        res = sync_project_clients(self.root)
+        self.assertEqual(res["preserved_existing"], ["AGENTS.md"])
+        bridge = (self.root / ".agents/plugins/kit/rules/AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("`AGENTS.md` and `.claude/CLAUDE.md`", bridge)
+        self.assertNotIn("- Read `CLAUDE.md`", bridge)
+
     def test_retired_plugin_dir_is_pruned_when_agy_client_removed(self):
         sync_project_clients(self.root, clients=["claude", "opencode", "codex", "agy"])
         self.assertTrue((self.root / ".agents/plugins/kit/plugin.json").is_file())

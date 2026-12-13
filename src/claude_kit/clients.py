@@ -645,9 +645,17 @@ def collect_client_gitignore_patterns(
 def _project_agents_bridge_md(root: Path) -> str:
     has_project_toml = (root / ".claude/project.toml").is_file() or (root / ".ai/project.toml").is_file()
     profile_line = "- Read `.claude/project.toml` for project targets, checks, and permissions.\n" if has_project_toml else ""
+    if not (root / "CLAUDE.md").is_file() and (root / "AGENTS.md").is_file():
+        read_targets = (
+            "`AGENTS.md` and `.claude/CLAUDE.md`"
+            if (root / ".claude/CLAUDE.md").is_file()
+            else "`AGENTS.md`"
+        )
+    else:
+        read_targets = "`CLAUDE.md` and `.claude/CLAUDE.md`"
     return (
         "# Project Instructions (Synced by claude-kit)\n\n"
-        "- Read `CLAUDE.md` and `.claude/CLAUDE.md` before editing or proposing checks.\n"
+        f"- Read {read_targets} before editing or proposing checks.\n"
         f"{profile_line}"
         "- Honor all project EDA execution gates, MCP-only rules, and delivery boundaries.\n"
     )
