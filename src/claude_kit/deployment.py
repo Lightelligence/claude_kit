@@ -201,7 +201,7 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise KitError(f"Cannot read attachment manifest: {path.relative_to(root)}") from exc
-    allowed = {"schema_version", "manage_profile", "manage_mcp", "kit_path", "roles", "skills", "aliases", "framework", "framework_exclude"}
+    allowed = {"schema_version", "manage_profile", "manage_mcp", "kit_path", "roles", "skills", "aliases", "framework", "framework_exclude", "clients"}
     unknown = sorted(set(manifest) - allowed)
     if unknown:
         raise KitError(f"Unknown attachment manifest keys: {', '.join(unknown)}")
@@ -245,6 +245,10 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
         if not resources.is_relative_to(kit_root) or not resources.is_dir():
             raise KitError(f"Vendored kit resources escape the kit path: {kit_path}")
         manifest["resource_root"] = resources
+    if "clients" in manifest:
+        from .clients import normalize_clients
+
+        manifest["clients"] = normalize_clients(_string_list(manifest["clients"], "clients"))
     manifest["path"] = path.relative_to(root).as_posix()
     return manifest
 
@@ -614,6 +618,12 @@ tools for configured checks and report missing prerequisites as unverified.
         "functional_validation": "not_run",
     }
     if dry_run:
+        if attachment and "clients" in attachment:
+            from .clients import sync_project_clients
+
+            result["clients_sync"] = sync_project_clients(
+                root, clients=attachment["clients"], dry_run=True
+            )
         return result
 
     backups: list[tuple[Path, tuple[Any, ...] | None]] = []
@@ -682,4 +692,10 @@ tools for configured checks and report missing prerequisites as unverified.
         if isinstance(exc, OSError):
             raise KitError(f"Attachment failed and was rolled back: {exc}") from exc
         raise
+    if attachment and "clients" in attachment:
+        from .clients import sync_project_clients
+
+        result["clients_sync"] = sync_project_clients(
+            root, clients=attachment["clients"]
+        )
     return result
