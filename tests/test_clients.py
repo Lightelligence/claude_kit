@@ -13,7 +13,10 @@ from claude_kit.clients import (
     convert_agent_to_opencode,
     parse_yaml_frontmatter,
     project_clients_status,
+    GITIGNORE_END_MARKER,
+    GITIGNORE_START_MARKER,
     render_antigravity_mcp_dict,
+    render_managed_gitignore,
     render_codex_mcp_tables,
     render_opencode_mcp_dict,
     sync_project_clients,
@@ -284,6 +287,67 @@ class ProjectClientsSyncTests(unittest.TestCase):
         self.assertEqual(res["clients_sync"]["status"], "passed")
         self.assertTrue((self.root / ".agents/skills/rtl-design").is_symlink())
         self.assertTrue((self.root / ".agents/plugins/kit/agents/kit-reviewer.md").is_file())
+
+    def test_managed_gitignore_creation_idempotence_and_custom_preservation(self):
+        # Fresh render + idempotent update + surrounding content preserved + removal on empty
+        rendered = render_managed_gitignore("# base ignore\n*.log\n", ["/.agents/", "/.agents/", "/.codex/config.toml"])
+        self.assertIn("# base ignore\n*.log\n\n" + GITIGNORE_START_MARKER, rendered)
+        replaced = render_managed_gitignore(rendered + "\n# keep tail\nbuild/\n", ["/.agents/"])
+        self.assertIn("# base ignore", replaced)
+        self.assertIn("# keep tail\nbuild/", replaced)
+        self.assertNotIn("/.codex/config.toml", replaced)
+        removed = render_managed_gitignore(replaced, [])
+        self.assertNotIn(GITIGNORE_START_MARKER, removed)
+        self.assertIn("# base ignore", removed)
+        self.assertIn("build/", removed)
+
+        with self.assertRaisesRegex(KitError, "Malformed"):
+            render_managed_gitignore(GITIGNORE_START_MARKER + "\n/.agents/\n", ["/.agents/"])
+
+        # Symlinked .gitignore must be rejected
+        with tempfile.TemporaryDirectory() as td:
+            p = (Path(td) / "symproj").resolve()
+            p.mkdir()
+            (p / ".mcp.json").write_text('{"mcpServers":{}}', encoding="utf-8")
+            (p / "outside").write_text("x", encoding="utf-8")
+            (p / ".gitignore").symlink_to("outside")
+            with self.assertRaisesRegex(KitError, "symlink"):
+                sync_project_clients(p, manage_gitignore=True)
+
+        # Custom AGENTS.md & custom opencode.json keys stay tracked (excluded from .gitignore)
+        (self.root / "AGENTS.md").write_text("# Custom Project AGENTS\n", encoding="utf-8")
+        (self.root / ".opencode").mkdir()
+        (self.root / ".opencode/opencode.json").write_text(
+            json.dumps({"provider": {"anthropic": {}}}), encoding="utf-8"
+        )
+        res = sync_project_clients(self.root, force=True, manage_gitignore=True)
+        gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("/.agents/", gi_text)
+        self.assertIn("/.opencode/agents/", gi_text)
+        self.assertIn("/.codex/config.toml", gi_text)
+        self.assertNotIn("/AGENTS.md", gi_text)
+        self.assertNotIn("/.opencode/opencode.json", gi_text)
+        self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 0)
+
+        # Tampering .gitignore is detected by --check
+        (self.root / ".gitignore").write_text("# tampered\n", encoding="utf-8")
+        self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 2)
+        self.assertTrue(res["gitignore_generated"])
+
+    def test_sync_gitignore_ignores_purely_generated_agents_and_opencode(self):
+        (self.root / ".gitignore").write_text("*.vcd\n", encoding="utf-8")
+        res = sync_project_clients(self.root, manage_gitignore=True)
+        self.assertTrue(res["gitignore_generated"])
+        gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("*.vcd", gi_text)
+        self.assertIn("/AGENTS.md", gi_text)
+        self.assertIn("/.opencode/opencode.json", gi_text)
+        self.assertIn("/.agents/", gi_text)
+        self.assertIn("/.codex/config.toml", gi_text)
+        # Idempotent re-sync succeeds
+        self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 0)
+        res2 = sync_project_clients(self.root)
+        self.assertEqual(res2["changed"], [])
 
     def test_retired_plugin_dir_is_pruned_when_agy_client_removed(self):
         sync_project_clients(self.root, clients=["claude", "opencode", "codex", "agy"])

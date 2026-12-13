@@ -50,6 +50,8 @@ _CLAUDE_TO_ANTIGRAVITY_TOOLS = {
 }
 
 _TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+GITIGNORE_START_MARKER = "# >>> claude-kit generated (managed; do not edit) >>>"
+GITIGNORE_END_MARKER = "# <<< claude-kit generated <<<"
 _GIT_ROOT_SCRIPT_WRAPPER = (
     'repo_root=$(git rev-parse --show-toplevel) || exit 1; '
     'export PROJ_DIR="$repo_root"; '
@@ -586,6 +588,60 @@ def _load_project_mcp_servers(
     return result
 
 
+def render_managed_gitignore(existing_text: str | None, patterns: list[str]) -> str:
+    """Insert, replace, or remove the claude-kit managed block in `.gitignore`."""
+    deduped = list(dict.fromkeys(str(p).strip() for p in patterns if str(p).strip()))
+    normalized = (existing_text or "").replace("\r\n", "\n")
+    lines = normalized.splitlines()
+    starts = [idx for idx, line in enumerate(lines) if line == GITIGNORE_START_MARKER]
+    ends = [idx for idx, line in enumerate(lines) if line == GITIGNORE_END_MARKER]
+    if starts or ends:
+        if len(starts) != 1 or len(ends) != 1 or ends[0] <= starts[0]:
+            raise KitError("Malformed claude-kit managed block in .gitignore")
+        prefix = list(lines[: starts[0]])
+        suffix = list(lines[ends[0] + 1 :])
+        if not deduped:
+            while prefix and prefix[-1] == "" and (not suffix or suffix[0] == ""):
+                prefix.pop()
+            out_lines = prefix + suffix
+            return ("\n".join(out_lines) + "\n") if out_lines else ""
+        block = [GITIGNORE_START_MARKER, *deduped, GITIGNORE_END_MARKER]
+        return "\n".join([*prefix, *block, *suffix]) + "\n"
+
+    if not deduped:
+        return normalized
+    prefix = list(lines)
+    while prefix and prefix[-1] == "":
+        prefix.pop()
+    block = [GITIGNORE_START_MARKER, *deduped, GITIGNORE_END_MARKER]
+    out_lines = [*prefix, "", *block] if prefix else block
+    return "\n".join(out_lines) + "\n"
+
+
+def collect_client_gitignore_patterns(
+    clients: list[str],
+    *,
+    generated_agents_md: bool,
+    opencode_purely_generated: bool,
+    extra_patterns: list[str] | None = None,
+) -> list[str]:
+    """Collect deterministic `.gitignore` patterns for claude-kit generated files."""
+    patterns: list[str] = ["/.claude/kit-state.json", "/.claude/clients-state.json"]
+    if extra_patterns:
+        patterns.extend(extra_patterns)
+    if any(c in clients for c in ("opencode", "codex", "agy")):
+        patterns.append("/.agents/")
+        if generated_agents_md:
+            patterns.append("/AGENTS.md")
+    if "opencode" in clients:
+        patterns.append("/.opencode/agents/")
+        if opencode_purely_generated:
+            patterns.append("/.opencode/opencode.json")
+    if "codex" in clients:
+        patterns.append("/.codex/config.toml")
+    return list(dict.fromkeys(patterns))
+
+
 def _project_agents_bridge_md(root: Path) -> str:
     has_project_toml = (root / ".claude/project.toml").is_file() or (root / ".ai/project.toml").is_file()
     profile_line = "- Read `.claude/project.toml` for project targets, checks, and permissions.\n" if has_project_toml else ""
@@ -868,6 +924,8 @@ def sync_project_clients(
     force: bool = False,
     dry_run: bool = False,
     check: bool = False,
+    manage_gitignore: bool | None = None,
+    extra_gitignore_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     """Project canonical `.claude/` + `.mcp.json` into OpenCode, Codex, and Antigravity."""
     root = root.resolve(strict=True)
@@ -889,6 +947,16 @@ def sync_project_clients(
             raise KitError(f"Unsupported {state_relative} format")
 
     prev_managed: dict[str, str] = dict(state.get("managed", {}))
+    effective_gitignore = (
+        bool(state.get("gitignore_generated", False))
+        if manage_gitignore is None
+        else bool(manage_gitignore)
+    )
+    effective_extra = (
+        [str(x) for x in state.get("extra_gitignore_patterns", [])]
+        if extra_gitignore_patterns is None
+        else list(dict.fromkeys(str(x) for x in extra_gitignore_patterns if str(x)))
+    )
     diagnostics: list[str] = []
     skill_diagnostics: list[str] = []
     preserved_existing: list[str] = []
@@ -940,6 +1008,7 @@ def sync_project_clients(
             desired[rel] = ("text", convert_agent_to_antigravity(agent_path, diagnostics))
             adopt_paths.add(rel)
 
+    opencode_purely_generated = False
     if "opencode" in selected_clients:
         oc_rel = ".opencode/opencode.json"
         oc_path = _checked_target(root, oc_rel)
@@ -959,6 +1028,7 @@ def sync_project_clients(
                     raise KitError(f"{oc_rel} must be a JSON object")
             except (OSError, ValueError) as exc:
                 raise KitError(f"Cannot read {oc_rel}: {exc}") from exc
+        opencode_purely_generated = set(existing_oc) <= {"$schema", "mcp"}
         merged_oc = dict(existing_oc)
         merged_oc.setdefault("$schema", "https://opencode.ai/config.json")
         merged_oc["mcp"] = render_opencode_mcp_dict(
@@ -985,6 +1055,20 @@ def sync_project_clients(
         desired[".codex/config.toml"] = ("text", codex_toml)
         adopt_paths.add(".codex/config.toml")
 
+    gi_patterns: list[str] = []
+    if effective_gitignore:
+        gi_path = _checked_target(root, ".gitignore")
+        if gi_path.is_symlink():
+            raise KitError(".gitignore must not be a symlink")
+        existing_gi = gi_path.read_text(encoding="utf-8") if gi_path.exists() else None
+        gi_patterns = collect_client_gitignore_patterns(
+            selected_clients,
+            generated_agents_md=("AGENTS.md" in desired),
+            opencode_purely_generated=opencode_purely_generated,
+            extra_patterns=effective_extra,
+        )
+        desired[".gitignore"] = ("merge", render_managed_gitignore(existing_gi, gi_patterns))
+
     tx = _execute_file_plan(
         root,
         desired,
@@ -993,11 +1077,16 @@ def sync_project_clients(
         dry_run=dry_run,
         check=check,
         state_relative=state_relative,
-        extra_state_fields={"clients": selected_clients, "profile": profile_name},
+        extra_state_fields={
+            "clients": selected_clients,
+            "profile": profile_name,
+            "gitignore_generated": effective_gitignore,
+            "extra_gitignore_patterns": effective_extra,
+        },
         lock_name=".claude-kit-clients.lock",
         allow_adopt_paths=adopt_paths,
     )
-    return {
+    result_payload: dict[str, Any] = {
         **tx,
         "project_root": str(root),
         "clients": selected_clients,
@@ -1006,9 +1095,13 @@ def sync_project_clients(
         "agents_count": len(agents),
         "mcp_servers_count": len(mcp_servers),
         "preserved_existing": preserved_existing,
+        "gitignore_generated": effective_gitignore,
         "diagnostics": diagnostics,
         "skill_diagnostics": skill_diagnostics,
     }
+    if effective_gitignore:
+        result_payload["gitignore_patterns"] = gi_patterns
+    return result_payload
 
 
 def project_clients_status(root: Path) -> dict[str, Any]:

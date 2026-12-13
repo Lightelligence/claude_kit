@@ -201,13 +201,26 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise KitError(f"Cannot read attachment manifest: {path.relative_to(root)}") from exc
-    allowed = {"schema_version", "manage_profile", "manage_mcp", "kit_path", "roles", "skills", "aliases", "framework", "framework_exclude", "clients"}
+    allowed = {
+        "schema_version",
+        "manage_profile",
+        "manage_mcp",
+        "kit_path",
+        "roles",
+        "skills",
+        "aliases",
+        "framework",
+        "framework_exclude",
+        "clients",
+        "gitignore_generated",
+        "gitignore_attached",
+    }
     unknown = sorted(set(manifest) - allowed)
     if unknown:
         raise KitError(f"Unknown attachment manifest keys: {', '.join(unknown)}")
     if manifest.get("schema_version") != 1:
         raise KitError("Unsupported attachment manifest schema")
-    for key in ("manage_profile", "manage_mcp"):
+    for key in ("manage_profile", "manage_mcp", "gitignore_generated", "gitignore_attached"):
         if key in manifest and not isinstance(manifest[key], bool):
             raise KitError(f"Attachment manifest {key} must be a boolean")
     manifest["roles"] = _string_list(manifest.get("roles", []), "roles")
@@ -253,22 +266,89 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
     return manifest
 
 
+_PROJECT_OWNED_ATTACHMENT_PATHS = frozenset(
+    {
+        ".claude/project.toml",
+        ".claude/kit-attachment.toml",
+        ".claude/CLAUDE.md",
+        ".claude/settings.json",
+        ".mcp.json",
+    }
+)
+
+
+def _all_disk_items_managed(root: Path, subdir_path: Path, managed_all: set[str]) -> bool:
+    """Return True if every existing item under subdir_path belongs to managed_all."""
+    if subdir_path.is_symlink():
+        return subdir_path.relative_to(root).as_posix() in managed_all
+    if not subdir_path.is_dir():
+        return True
+    for child in subdir_path.iterdir():
+        rel = child.relative_to(root).as_posix()
+        if rel in managed_all:
+            continue
+        if child.is_symlink() or not child.is_dir():
+            return False
+        if not _all_disk_items_managed(root, child, managed_all):
+            return False
+    return True
+
+
+def _collect_attached_gitignore_patterns(
+    root: Path,
+    managed_paths: set[str],
+    prev_managed: set[str],
+    framework_exclude: list[str],
+) -> list[str]:
+    """Build compact gitignore patterns for attached kit resources without hiding project files."""
+    patterns: list[str] = []
+    by_subdir: dict[str, list[str]] = {}
+    for rel in sorted(managed_paths):
+        if rel in _PROJECT_OWNED_ATTACHMENT_PATHS:
+            continue
+        parts = Path(rel).parts
+        if len(parts) == 2 and parts[0] == ".claude":
+            patterns.append(f"/{rel}")
+        elif len(parts) >= 3 and parts[0] == ".claude":
+            by_subdir.setdefault(parts[1], []).append(rel)
+    managed_all = managed_paths | prev_managed
+    for subdir, rels in sorted(by_subdir.items()):
+        has_excluded = any(exc.startswith(f".claude/{subdir}/") for exc in framework_exclude)
+        subdir_path = root / ".claude" / subdir
+        if not has_excluded and _all_disk_items_managed(root, subdir_path, managed_all):
+            patterns.append(f"/.claude/{subdir}/")
+        else:
+            for rel in sorted(rels):
+                patterns.append(f"/{rel}")
+    return list(dict.fromkeys(patterns))
+
+
 def attach_project(
-    root: Path, *, dry_run: bool = False, manifest: str | Path | None = None
+    root: Path,
+    *,
+    dry_run: bool = False,
+    manifest: str | Path | None = None,
+    force_clients: bool = False,
+    manifest_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize attachments; dry-run remains entirely read-only."""
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise KitError("Project root must be a directory")
+    extra_kwargs: dict[str, Any] = {}
+    if force_clients:
+        extra_kwargs["force_clients"] = True
+    if manifest_override is not None:
+        extra_kwargs["manifest_override"] = manifest_override
     if dry_run:
-        return _attach_project(root, dry_run=True, manifest=manifest)
+        return _attach_project(root, dry_run=True, manifest=manifest, **extra_kwargs)
     lock = root / ".claude-kit-attach.lock"
     try:
         descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
         raise KitError("Another attachment or stale .claude-kit-attach.lock exists; inspect it before retrying") from exc
     try:
-        return _attach_project(root, manifest=manifest)
+        return _attach_project(root, manifest=manifest, **extra_kwargs)
     finally:
         owned = os.fstat(descriptor)
         os.close(descriptor)
@@ -285,7 +365,12 @@ def attach_project(
 
 
 def _attach_project(
-    root: Path, *, dry_run: bool = False, manifest: str | Path | None = None
+    root: Path,
+    *,
+    dry_run: bool = False,
+    manifest: str | Path | None = None,
+    force_clients: bool = False,
+    manifest_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Link selected kit resources without replacing project-owned configuration.
 
@@ -309,7 +394,7 @@ def _attach_project(
         if not isinstance(state, dict) or state.get("schema_version") != 1 or not isinstance(state.get("managed"), dict):
             raise KitError("Unsupported attachment state")
 
-    attachment = _load_manifest(root, manifest)
+    attachment = manifest_override if manifest_override is not None else _load_manifest(root, manifest)
     resources = (
         attachment["resource_root"].resolve(strict=True)
         if attachment and "resource_root" in attachment
@@ -511,7 +596,7 @@ tools for configured checks and report missing prerequisites as unverified.
         add_desired(".claude/project.toml", "text", _profile(root.name))
     profile_relative = profile_path.relative_to(root).as_posix() if profile_path else None
 
-    original_config: bytes | None = None
+    merge_originals: dict[str, bytes | None] = {}
     if manage_mcp:
         if profile_relative is None:
             raise KitError("MCP management requires an existing or managed project profile")
@@ -520,6 +605,7 @@ tools for configured checks and report missing prerequisites as unverified.
             raise KitError("MCP configuration must not be a symlink")
         try:
             original_config = config_path.read_bytes() if config_path.exists() else None
+            merge_originals[".mcp.json"] = original_config
             config = json.loads(original_config.decode("utf-8")) if original_config is not None else {}
         except (OSError, ValueError) as exc:
             raise KitError("Cannot read project MCP configuration") from exc
@@ -567,6 +653,38 @@ tools for configured checks and report missing prerequisites as unverified.
             servers["claude-kit"] = expected_server
             add_desired(".mcp.json", "merge", _json(config))
 
+    want_gitignore = bool(
+        attachment
+        and (attachment.get("gitignore_generated", False) or attachment.get("gitignore_attached", False))
+    )
+    want_gitignore_attached = bool(attachment and attachment.get("gitignore_attached", False))
+    attached_managed_keys = {
+        rel
+        for rel, (kind, _) in desired.items()
+        if kind != "merge" and rel != ".claude/project.toml"
+    }
+    attached_ignore_patterns = (
+        _collect_attached_gitignore_patterns(
+            root,
+            attached_managed_keys,
+            set(state["managed"]),
+            attachment.get("framework_exclude", []) if attachment else [],
+        )
+        if want_gitignore_attached
+        else []
+    )
+    if want_gitignore and not (attachment and "clients" in attachment):
+        from .clients import render_managed_gitignore
+
+        gi_path = _checked_target(root, ".gitignore")
+        if gi_path.is_symlink():
+            raise KitError(".gitignore must not be a symlink")
+        orig_gi = gi_path.read_bytes() if gi_path.exists() else None
+        merge_originals[".gitignore"] = orig_gi
+        existing_gi = orig_gi.decode("utf-8") if orig_gi is not None else None
+        gi_patterns = ["/.claude/kit-state.json", *attached_ignore_patterns]
+        add_desired(".gitignore", "merge", render_managed_gitignore(existing_gi, gi_patterns))
+
     changes: dict[str, tuple[str, str]] = {}
     managed: dict[str, str] = {}
     before: dict[str, str | None] = {}
@@ -574,9 +692,10 @@ tools for configured checks and report missing prerequisites as unverified.
         path = _checked_target(root, relative)
         current = _fingerprint(path)
         if kind == "merge":
-            parsed_fingerprint = "sha256:" + hashlib.sha256(original_config).hexdigest() if original_config is not None else None
+            orig_bytes = merge_originals.get(relative)
+            parsed_fingerprint = "sha256:" + hashlib.sha256(orig_bytes).hexdigest() if orig_bytes is not None else None
             if current != parsed_fingerprint:
-                raise KitError("MCP configuration changed during attachment planning")
+                raise KitError(f"{relative} changed during attachment planning")
         expected = _link_fingerprint(value) if kind == "link" else "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
         if current != expected:
             marker = alias_markers.get(relative)
@@ -622,7 +741,12 @@ tools for configured checks and report missing prerequisites as unverified.
             from .clients import sync_project_clients
 
             result["clients_sync"] = sync_project_clients(
-                root, clients=attachment["clients"], dry_run=True
+                root,
+                clients=attachment["clients"],
+                force=force_clients,
+                dry_run=True,
+                manage_gitignore=want_gitignore,
+                extra_gitignore_patterns=attached_ignore_patterns,
             )
         return result
 
@@ -696,6 +820,230 @@ tools for configured checks and report missing prerequisites as unverified.
         from .clients import sync_project_clients
 
         result["clients_sync"] = sync_project_clients(
-            root, clients=attachment["clients"]
+            root,
+            clients=attachment["clients"],
+            force=force_clients,
+            manage_gitignore=want_gitignore,
+            extra_gitignore_patterns=attached_ignore_patterns,
         )
     return result
+
+
+def _parse_selector_list(
+    value: str | list[str] | tuple[str, ...] | None,
+    *,
+    all_ids: list[str],
+    default_ids: list[str],
+    valid_ids: set[str],
+    kind: str,
+) -> list[str]:
+    if value is None:
+        return list(default_ids)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped or stripped == "none":
+            return []
+        if stripped == "all":
+            return list(all_ids)
+        items = [part.strip() for part in stripped.split(",") if part.strip()]
+    else:
+        items = [str(part).strip() for part in value if str(part).strip()]
+    deduped = list(dict.fromkeys(items))
+    unknown = [item for item in deduped if item not in valid_ids]
+    if unknown:
+        raise KitError(f"Unknown {kind} in bootstrap selection: {', '.join(unknown)}")
+    return deduped
+
+
+def _render_bootstrap_manifest(
+    *,
+    kit_path: str | None,
+    framework: str | None,
+    roles: list[str],
+    skills: list[str],
+    clients: list[str],
+    gitignore: bool,
+) -> str:
+    lines = [
+        "schema_version = 1",
+        "manage_profile = true",
+        "manage_mcp = true",
+    ]
+    if kit_path is not None:
+        lines.append(f"kit_path = {json.dumps(kit_path)}")
+    if framework is not None:
+        lines.append(f"framework = {json.dumps(framework)}")
+    lines.append(f"roles = {json.dumps(roles)}")
+    lines.append(f"skills = {json.dumps(skills)}")
+    lines.append(f"clients = {json.dumps(clients)}")
+    lines.append(f"gitignore_generated = {'true' if gitignore else 'false'}")
+    lines.append(f"gitignore_attached = {'true' if gitignore else 'false'}")
+    return "\n".join(lines) + "\n"
+
+
+def bootstrap_project(
+    root: Path,
+    *,
+    kit_path: str | None = None,
+    framework: str | None = None,
+    clients: list[str] | tuple[str, ...] | str | None = None,
+    skills: str | list[str] | None = None,
+    roles: str | list[str] | None = None,
+    gitignore: bool = True,
+    force: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Onboard a project with a minimal declarative manifest and auto-ignored projections."""
+    from .clients import normalize_clients
+
+    root = root.resolve(strict=True)
+    if not root.is_dir():
+        raise KitError("Project root must be a directory")
+    if framework not in (None, "soc"):
+        raise KitError("Unknown framework; supported value is soc")
+
+    selected_clients = normalize_clients(clients)
+    vendored_resources: Path | None = None
+    if kit_path is not None:
+        if not isinstance(kit_path, str) or not kit_path:
+            raise KitError("Bootstrap kit_path must be a non-empty project-relative path")
+        kit_root = _checked_target(root, kit_path)
+        try:
+            kit_root = kit_root.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise KitError(f"Vendored kit path does not exist: {kit_path}") from exc
+        if not kit_root.is_relative_to(root) or not kit_root.is_dir():
+            raise KitError(f"Vendored kit path must be a directory inside the project root: {kit_path}")
+        resources = kit_root / "src/claude_kit/resources"
+        try:
+            resources = resources.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise KitError(f"Vendored kit resources do not exist: {kit_path}") from exc
+        if not resources.is_relative_to(kit_root) or not resources.is_dir():
+            raise KitError(f"Vendored kit resources escape the kit path: {kit_path}")
+        vendored_resources = resources
+    else:
+        resources = resource_root().resolve(strict=True)
+
+    role_entries = _catalog_by_id(role_catalog(resources), "role")
+    skill_entries = _catalog_by_id(skill_catalog(resources), "skill")
+    all_roles = sorted(role_entries)
+    all_skills = sorted(skill_entries)
+    default_roles = [] if framework else all_roles
+    default_skills = [] if framework else all_skills
+
+    selected_roles = _parse_selector_list(
+        roles, all_ids=all_roles, default_ids=default_roles, valid_ids=set(role_entries), kind="role"
+    )
+    selected_skills = _parse_selector_list(
+        skills, all_ids=all_skills, default_ids=default_skills, valid_ids=set(skill_entries), kind="skill"
+    )
+
+    manifest_relative = ".claude/kit-attachment.toml"
+    manifest_path = _checked_target(root, manifest_relative)
+    if manifest_path.is_symlink():
+        raise KitError(f"Attachment manifest must not be a symlink: {manifest_relative}")
+    if manifest_path.exists() and not force:
+        raise KitError(
+            f"Attachment manifest already exists (pass --force to overwrite): {manifest_relative}"
+        )
+
+    manifest_text = _render_bootstrap_manifest(
+        kit_path=kit_path,
+        framework=framework,
+        roles=selected_roles,
+        skills=selected_skills,
+        clients=selected_clients,
+        gitignore=gitignore,
+    )
+
+    if dry_run:
+        manifest_override: dict[str, Any] = {
+            "schema_version": 1,
+            "manage_profile": True,
+            "manage_mcp": True,
+            "roles": selected_roles,
+            "skills": selected_skills,
+            "aliases": {"roles": {}, "skills": {}},
+            "skill_alias_details": {},
+            "framework": framework,
+            "framework_exclude": [],
+            "clients": selected_clients,
+            "gitignore_generated": gitignore,
+            "gitignore_attached": gitignore,
+            "path": manifest_relative,
+        }
+        if kit_path is not None:
+            manifest_override["kit_path"] = kit_path
+            manifest_override["resource_root"] = vendored_resources
+        attach_res = attach_project(
+            root, dry_run=True, force_clients=force, manifest_override=manifest_override
+        )
+    else:
+        prev_exists = manifest_path.exists()
+        prev_bytes = manifest_path.read_bytes() if prev_exists else None
+        prev_mode = (manifest_path.stat().st_mode & 0o7777) if prev_exists else None
+        claude_dir_existed = manifest_path.parent.exists()
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".kit-manifest-", dir=manifest_path.parent)
+        os.close(fd)
+        tmp = Path(temporary)
+        try:
+            tmp.write_text(manifest_text, encoding="utf-8", newline="\n")
+            if prev_mode is not None:
+                tmp.chmod(prev_mode)
+            elif os.name != "nt":
+                tmp.chmod(0o644)
+            os.replace(tmp, manifest_path)
+        finally:
+            if tmp.exists() or tmp.is_symlink():
+                tmp.unlink()
+
+        try:
+            attach_res = attach_project(
+                root, manifest=manifest_relative, force_clients=force
+            )
+        except BaseException:
+            if prev_exists and prev_bytes is not None:
+                manifest_path.write_bytes(prev_bytes)
+                if prev_mode is not None:
+                    manifest_path.chmod(prev_mode)
+            else:
+                if manifest_path.exists():
+                    manifest_path.unlink()
+                if not claude_dir_existed:
+                    try:
+                        manifest_path.parent.rmdir()
+                    except OSError:
+                        pass
+            raise
+
+    candidate_committed = [
+        manifest_relative,
+        attach_res.get("profile") or ".claude/project.toml",
+        ".mcp.json",
+    ]
+    if gitignore:
+        candidate_committed.append(".gitignore")
+    planned_or_changed = set(attach_res.get("changed", []))
+    clients_changed = set((attach_res.get("clients_sync") or {}).get("changed", []))
+    all_planned = planned_or_changed | clients_changed | {manifest_relative}
+    committed_files = sorted(
+        {
+            p
+            for p in candidate_committed
+            if p and ((root / p).exists() or p in all_planned)
+        }
+    )
+
+    return {
+        "status": "planned" if dry_run else "passed",
+        "project_root": str(root),
+        "manifest": manifest_relative,
+        "mode": "vendored" if kit_path is not None else "shared",
+        "clients": selected_clients,
+        "gitignore_generated": gitignore,
+        "gitignore_attached": gitignore,
+        "committed_files": committed_files,
+        "attach": attach_res,
+    }

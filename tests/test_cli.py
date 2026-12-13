@@ -312,5 +312,45 @@ skills = ["rtl-design"]
             self.assertTrue((project / ".claude/skills/rtl-design").is_symlink())
 
 
+    def test_bootstrap_cli_supports_dry_run_and_vendored_framework(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "proj"
+            project.mkdir()
+            vendored = project / "third_party/claude_kit"
+            repo_root = Path(__file__).resolve().parents[1]
+            shutil.copytree(repo_root / "src", vendored / "src")
+            (vendored / "bin").mkdir(parents=True)
+            shutil.copy2(repo_root / "bin/claude-kit", vendored / "bin/claude-kit")
+
+            dry = self.run_cli(
+                "bootstrap",
+                "--project-root",
+                str(project),
+                "--kit-path",
+                "third_party/claude_kit",
+                "--framework",
+                "soc",
+                "--dry-run",
+            )
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertEqual(json.loads(dry.stdout)["status"], "planned")
+            self.assertFalse((project / ".claude/kit-attachment.toml").exists())
+
+            applied = self.run_cli(
+                "bootstrap",
+                "--project-root",
+                str(project),
+                "--kit-path",
+                "third_party/claude_kit",
+                "--framework",
+                "soc",
+            )
+            self.assertEqual(applied.returncode, 0, applied.stderr)
+            payload = json.loads(applied.stdout)
+            self.assertEqual(payload["status"], "passed")
+            self.assertEqual(payload["mode"], "vendored")
+            self.assertTrue((project / ".agents/plugins/kit/plugin.json").is_file())
+            self.assertTrue((project / ".gitignore").is_file())
+
 if __name__ == "__main__":
     unittest.main()

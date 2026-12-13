@@ -49,3 +49,31 @@ Optional overrides live under `~/.config/claude-kit/`:
 - `mcp-master.json`: user-global MCP server definitions merged into `~/.claude.json`, `~/.config/opencode/opencode.json`, `~/.codex/config.toml`, and `~/.gemini/config/mcp_config.json`.
 
 Existing unmanaged `~/.claude/CLAUDE.md` is preserved by default unless `--adopt` is passed (which creates a timestamped backup first). Existing personal skills under `~/.claude/skills/`, `~/.codex/skills/`, or `~/.agents/skills/` are automatically cross-linked to the other clients without overwriting real directories.
+
+## 3. Minimal Project Footprint (`claude-kit bootstrap` & Managed `.gitignore`)
+
+To keep consuming repositories free of redundant client projections, enable managed `.gitignore` rules so only declarative project facts need to be committed (typically 4 files: `.claude/kit-attachment.toml`, `.claude/project.toml`, `.mcp.json`, and `.gitignore`).
+
+### Onboarding a New Project (No Submodule Required)
+
+When `claude_kit` is loaded from a shared installation (`module add claude_kit/...` or installed CLI):
+
+```bash
+claude-kit bootstrap --project-root . --framework soc --dry-run
+claude-kit bootstrap --project-root . --framework soc
+```
+
+Pass `--kit-path third_party/claude_kit` if the repository vendors `claude_kit` as a submodule.
+
+### Fresh-Checkout Materialization
+
+On a clean clone of any bootstrapped repository, restore all attached resources and all four client projections (`.agents/`, `.opencode/`, `.codex/`, `.claude/skills/`, `.claude/agents/`) without leaving untracked Git files:
+
+```bash
+claude-kit attach --manifest .claude/kit-attachment.toml
+```
+
+### Manifest Keys
+
+- `gitignore_generated = true`: maintains the `# >>> claude-kit generated (managed; do not edit) >>>` block in `.gitignore` for `clients sync` outputs (`/.agents/`, `/.opencode/agents/`, `/.codex/config.toml`, state files, plus generated `/AGENTS.md` and `/.opencode/opencode.json` when no custom keys exist).
+- `gitignore_attached = true`: also adds compact ignore patterns for attached kit links/wrappers (for example `/.claude/skills/` and `/.claude/agents/`) while preserving explicit path accuracy if a directory mixes project-owned files.

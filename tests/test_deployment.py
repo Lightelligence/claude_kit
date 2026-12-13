@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from claude_kit.core import KitError, _front_matter, discover_profile, doctor, find_project_root, resource_root, role_catalog, skill_catalog
-from claude_kit.deployment import _link_fingerprint, attach_project
+from claude_kit.deployment import _link_fingerprint, attach_project, bootstrap_project
 
 
 class DeploymentTests(unittest.TestCase):
@@ -743,6 +743,87 @@ skills = []
         for entry in skill_catalog():
             self.assertTrue((self.root / ".claude/skills" / entry["id"]).resolve().is_relative_to(copy))
 
+
+    def test_gitignore_attached_handles_compact_and_mixed_dirs(self):
+        vendored = self.root / "third_party/claude_kit"
+        shutil.copytree(Path(__file__).resolve().parents[1] / "src", vendored / "src")
+        (vendored / "bin").mkdir(parents=True)
+        launcher = Path(__file__).resolve().parents[1] / "bin/claude-kit"
+        shutil.copy2(launcher, vendored / "bin/claude-kit")
+        # Create a custom project skill in .claude/skills alongside kit skill
+        custom_skill = self.root / ".claude/skills/project-custom/SKILL.md"
+        custom_skill.parent.mkdir(parents=True)
+        custom_skill.write_text("---\nname: project-custom\ndescription: Custom\n---\n", encoding="utf-8")
+        manifest = self.write_manifest('''schema_version = 1
+manage_profile = true
+manage_mcp = true
+kit_path = "third_party/claude_kit"
+roles = ["reviewer"]
+skills = ["rtl-design"]
+clients = ["claude", "opencode", "codex", "agy"]
+gitignore_generated = true
+gitignore_attached = true
+''')
+        attach_project(self.root, manifest=manifest)
+        gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        # Skills dir is mixed so only kit-attached rtl-design is ignored, not custom project skill
+        self.assertIn("/.claude/skills/rtl-design", gi_text)
+        self.assertNotIn("/.claude/skills/\n", gi_text)
+        self.assertNotIn("project-custom", gi_text)
+        # Agents dir has only kit wrapper, so compact dir pattern is emitted
+        self.assertIn("/.claude/agents/", gi_text)
+        self.assertIn("/.agents/", gi_text)
+
+    def test_bootstrap_shared_mode_keeps_git_status_minimal_and_recovers(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        dry = bootstrap_project(self.root, skills="rtl-design", roles="reviewer", dry_run=True)
+        self.assertEqual(dry["status"], "planned")
+        self.assertEqual(dry["mode"], "shared")
+        self.assertFalse((self.root / ".claude/kit-attachment.toml").exists())
+
+        res = bootstrap_project(self.root, skills="rtl-design", roles="reviewer")
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(
+            res["committed_files"],
+            [".claude/kit-attachment.toml", ".claude/project.toml", ".gitignore", ".mcp.json"],
+        )
+
+        st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
+        tracked_candidates = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
+        self.assertEqual(
+            tracked_candidates,
+            [
+                "?? .claude/kit-attachment.toml",
+                "?? .claude/project.toml",
+                "?? .gitignore",
+                "?? .mcp.json",
+            ],
+        )
+
+        # Stage & commit the 4 minimal files, wipe all generated artifacts, re-attach and verify clean git status
+        subprocess.run(["git", "config", "user.email", "ci@example.invalid"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "CI"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init kit"], cwd=self.root, check=True)
+
+        for rel in (".agents", ".opencode", ".codex", ".claude/skills", ".claude/agents"):
+            target = self.root / rel
+            if target.exists() or target.is_symlink():
+                shutil.rmtree(target)
+        for rel in ("AGENTS.md", ".claude/kit-state.json", ".claude/clients-state.json"):
+            target = self.root / rel
+            if target.exists() or target.is_symlink():
+                target.unlink()
+
+        attach_project(self.root, manifest=".claude/kit-attachment.toml")
+        self.assertTrue((self.root / ".agents/plugins/kit/mcp_config.json").is_file())
+        self.assertTrue((self.root / ".opencode/opencode.json").is_file())
+        self.assertTrue((self.root / ".codex/config.toml").is_file())
+        self.assertTrue((self.root / ".claude/skills/rtl-design/SKILL.md").is_file())
+        st_after = subprocess.run(["git", "status", "--short"], cwd=self.root, text=True, capture_output=True, check=True)
+        self.assertEqual(st_after.stdout.strip(), "")
 
 if __name__ == "__main__":
     unittest.main()
