@@ -62,11 +62,11 @@ class FrameworkTests(unittest.TestCase):
 
     def test_inactive_project_exclusions_survive_kit_versions(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = self.project(Path(temp), 'framework_exclude = [".claude/mcp-requirements.txt"]\n')
-            override = root / '.claude/mcp-requirements.txt'
+            root = self.project(Path(temp), 'framework_exclude = [".claude/project-legacy-override.txt"]\n')
+            override = root / '.claude/project-legacy-override.txt'
             override.write_text('project-specific-pins\n')
             preview = attach_project(root, manifest='.claude/kit-attachment.toml', dry_run=True)
-            self.assertEqual(preview['inactive_framework_exclusions'], ['.claude/mcp-requirements.txt'])
+            self.assertEqual(preview['inactive_framework_exclusions'], ['.claude/project-legacy-override.txt'])
             self.assertEqual(override.read_text(), 'project-specific-pins\n')
             attach_project(root, manifest='.claude/kit-attachment.toml')
             self.assertFalse(override.is_symlink())

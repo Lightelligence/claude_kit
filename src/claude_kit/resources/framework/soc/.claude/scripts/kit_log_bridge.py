@@ -113,7 +113,15 @@ def main():
     parser.add_argument('--tool-profile', choices=['compact', 'full'], default='compact')
     args = parser.parse_args()
     root = Path(args.project_root).resolve(strict=True)
-    sys.path.insert(0, str(root / 'third_party/claude_kit/src'))
+    vendored_src = root / 'third_party/claude_kit/src'
+    if vendored_src.is_dir():
+        sys.path.insert(0, str(vendored_src))
+    else:
+        script_path = Path(__file__).resolve()
+        for parent in script_path.parents:
+            if (parent / 'claude_kit' / '__init__.py').is_file():
+                sys.path.insert(0, str(parent))
+                break
     from claude_kit import mcp_server as kit
     from claude_kit.core import KitError, load_profile, _regression_config
     tools = {item['name']: item for item in definitions()}

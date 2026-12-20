@@ -80,3 +80,51 @@ class FrameworkRuntimeTests(unittest.TestCase):
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, expected)
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX MCP launchers')
+    def test_symlinked_atlassian_launcher_uses_repo_owned_config_and_isolates_tokens(self):
+        scripts = resource_root() / 'framework/soc/.claude/scripts'
+        home = self.root / 'home'
+        (home / '.ssh').mkdir(parents=True)
+        project = self.root / 'consumer'
+        (project / '.claude/scripts').mkdir(parents=True)
+        (project / 'scripts').mkdir()
+        (project / '.claude/scripts/atlassian_mcp.sh').symlink_to(scripts / 'atlassian_mcp.sh')
+        (project / 'scripts/atlassian_mcp.sh').symlink_to('../.claude/scripts/atlassian_mcp.sh')
+        (project / '.claude/atlassian.env').write_text('export JIRA_URL=https://repo.example\n')
+        (project / '.claude/scripts/run_mcp_python.sh').write_text(
+            '#!/bin/sh\nprintf "%s\\n" "$JIRA_URL" "$SILICON_CREW_MCP_VENV" '
+            '"${MCP_ATLASSIAN_BIN-unset}" "${SOC_MCP_PYTHON-unset}" "$3"\n'
+        )
+        (home / '.ssh/mcp-atlassian.env').write_text(
+            'export JIRA_PERSONAL_TOKEN=tok-123\n'
+            'export JIRA_URL=https://personal.invalid\n'
+            'export MCP_ATLASSIAN_BIN=/missing/program\n'
+        )
+        env = {
+            'HOME': str(home),
+            'PATH': '/usr/bin:/bin',
+            'MCP_ATLASSIAN_BIN': '/missing/program',
+            'SOC_MCP_PYTHON': '/missing/python',
+        }
+        for rel in ('.claude/scripts/atlassian_mcp.sh', 'scripts/atlassian_mcp.sh'):
+            with self.subTest(entrypoint=rel):
+                result = subprocess.run(
+                    ['sh', str(project / rel), 'arg with spaces'],
+                    cwd=project,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    result.stdout.splitlines(),
+                    [
+                        'https://repo.example',
+                        str(project / '.claude/.runtime/atlassian'),
+                        'unset',
+                        'unset',
+                        'arg with spaces',
+                    ],
+                )

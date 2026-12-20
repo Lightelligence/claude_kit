@@ -1,3 +1,10 @@
+---
+paths:
+  - "**/pipeline_state.json"
+  - ".claude/plans/delivery/**"
+  - "docs/reviews/**"
+---
+
 # Loop modes
 
 `loop_context.py` is the machine source of truth for mode, diff scope, owner,
