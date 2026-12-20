@@ -766,13 +766,18 @@ gitignore_attached = true
 ''')
         attach_project(self.root, manifest=manifest)
         gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
-        # Skills dir is mixed so only kit-attached rtl-design is ignored, not custom project skill
-        self.assertIn("/.claude/skills/rtl-design", gi_text)
-        self.assertNotIn("/.claude/skills/\n", gi_text)
-        self.assertNotIn("project-custom", gi_text)
-        # Agents dir has only kit wrapper, so compact dir pattern is emitted
-        self.assertIn("/.claude/agents/", gi_text)
+        claude_gi_text = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
+        # Root .gitignore stays compact and delegates `.claude/*` attached ignores to `.claude/.gitignore`
+        self.assertIn("/.claude/.gitignore", gi_text)
         self.assertIn("/.agents/", gi_text)
+        self.assertNotIn("/.claude/skills/", gi_text)
+        self.assertNotIn("/.claude/agents/", gi_text)
+        # Skills dir is mixed so only kit-attached rtl-design is ignored, not custom project skill
+        self.assertIn("/skills/rtl-design", claude_gi_text)
+        self.assertNotIn("/skills/\n", claude_gi_text)
+        self.assertNotIn("project-custom", claude_gi_text)
+        # Agents dir has only kit wrapper, so compact dir pattern is emitted
+        self.assertIn("/agents/", claude_gi_text)
 
     def test_bootstrap_shared_mode_keeps_git_status_minimal_and_recovers(self):
         git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
@@ -812,7 +817,7 @@ gitignore_attached = true
             target = self.root / rel
             if target.exists() or target.is_symlink():
                 shutil.rmtree(target)
-        for rel in ("AGENTS.md", ".claude/kit-state.json", ".claude/clients-state.json"):
+        for rel in ("AGENTS.md", ".claude/.gitignore", ".claude/kit-state.json", ".claude/clients-state.json"):
             target = self.root / rel
             if target.exists() or target.is_symlink():
                 target.unlink()
@@ -930,20 +935,38 @@ gitignore_attached = true
         self.assertIn("soc-build-bazel", agy["mcpServers"])
         self.assertTrue(agy["mcpServers"]["crg-gen"]["disabled"])
 
-        # Generated configs are gitignored; overlays stay tracked
+        # Generated configs are gitignored; root .gitignore stays compact while `.claude/.gitignore` holds `.claude/*` ignores
         gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
-        for generated in ("/.mcp.json", "/.claude/settings.json", "/.claude/mcp-catalog.json", "/.claude/tool-profiles.json"):
-            self.assertIn(generated, gi_text)
+        self.assertIn("/.mcp.json", gi_text)
+        self.assertIn("/.claude/.gitignore", gi_text)
+        self.assertNotIn("/.claude/settings.json", gi_text)
+        claude_gi_text = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
+        for generated in ("/settings.json", "/mcp-catalog.json", "/tool-profiles.json"):
+            self.assertIn(generated, claude_gi_text)
+        # Mixed nested directories collapse kit-only subtrees recursively without hiding project files
+        (self.root / ".claude/skills/project-custom").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/skills/project-custom/SKILL.md").write_text("---\nname: project-custom\ndescription: Custom\n---\n", encoding="utf-8")
+        (self.root / ".claude/docs").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/docs/README.md").write_text("# Project docs\n", encoding="utf-8")
+        attach_project(self.root, manifest=manifest)
+        claude_gi_mixed = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
+        self.assertIn("/docs/tools/", claude_gi_mixed)
+        self.assertNotIn("/docs/tools/xverif.md", claude_gi_mixed)
+        self.assertIn("/skills/xwiki/", claude_gi_mixed)
+        self.assertNotIn("/skills/xwiki/SKILL.md", claude_gi_mixed)
+        self.assertNotIn("project-custom", claude_gi_mixed)
         st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
         tracked = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
         self.assertEqual(
             tracked,
             [
+                "?? .claude/docs/README.md",
                 "?? .claude/kit-attachment.toml",
                 "?? .claude/mcp-catalog.overlay.json",
                 "?? .claude/mcp.overlay.json",
                 "?? .claude/project.toml",
                 "?? .claude/settings.overlay.json",
+                "?? .claude/skills/project-custom/SKILL.md",
                 "?? .claude/tool-profiles.overlay.json",
                 "?? .gitignore",
             ],

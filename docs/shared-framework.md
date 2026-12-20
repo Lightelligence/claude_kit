@@ -24,7 +24,7 @@ gitignore_generated = true
 gitignore_attached = true
 ```
 
-When `framework_configs` is enabled, `claude-kit attach` synthesizes `.claude/settings.json`, `.mcp.json`, `.claude/mcp-catalog.json`, and `.claude/tool-profiles.json` as regular files from `framework/soc/templates/*.base.json` merged with optional thin project overlays (`.claude/settings.overlay.json`, `.claude/mcp.overlay.json`, `.claude/mcp-catalog.overlay.json`, `.claude/tool-profiles.overlay.json`). With `gitignore_attached = true`, consumer repos commit only their project facts, overlays, and `.claude/kit-attachment.toml`; a fresh clone restores all three harnesses (`claude`, `opencode`, `agy`) with one `claude-kit attach --manifest .claude/kit-attachment.toml`.
+When `framework_configs` is enabled, `claude-kit attach` synthesizes `.claude/settings.json`, `.mcp.json`, `.claude/mcp-catalog.json`, and `.claude/tool-profiles.json` as regular files from `framework/soc/templates/*.base.json` merged with optional thin project overlays (`.claude/settings.overlay.json`, `.claude/mcp.overlay.json`, `.claude/mcp-catalog.overlay.json`, `.claude/tool-profiles.overlay.json`). With `gitignore_attached = true`, dynamic `.claude/*` attached paths are written into a generated, gitignored `.claude/.gitignore` while root `.gitignore` keeps only a handful of static entries—consumer repos commit only their project facts, overlays, and `.claude/kit-attachment.toml`, and a fresh clone restores all three harnesses (`claude`, `opencode`, `agy`) with one `claude-kit attach --manifest .claude/kit-attachment.toml`.
 
 Run `claude-kit attach --manifest .claude/kit-attachment.toml --dry-run`, review
 conflicts, then attach. Existing project files are never silently replaced. For an
