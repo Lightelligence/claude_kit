@@ -825,5 +825,165 @@ gitignore_attached = true
         st_after = subprocess.run(["git", "status", "--short"], cwd=self.root, text=True, capture_output=True, check=True)
         self.assertEqual(st_after.stdout.strip(), "")
 
+    def test_framework_configs_merge_overlays_and_reconcile_mcp_lists(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        (self.root / ".claude").mkdir(parents=True)
+        (self.root / ".claude/project.toml").write_text('schema_version = 1\n[project]\nid = "demo"\n', encoding="utf-8")
+        (self.root / ".claude/settings.overlay.json").write_text(
+            json.dumps(
+                {
+                    "permissions": {
+                        "allow": ["Bash(python3 scripts/custom.py:*)"],
+                        "deny": ["WebFetch(domain:internal.example)"],
+                    },
+                    "enabledMcpjsonServers": ["soc-build-bazel", "soc-integrate-bazel"],
+                    "skillOverrides": {"soc-syn-pr": "name-only", "xverif-admin": None},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.root / ".claude/mcp.overlay.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "soc-build-bazel": {
+                            "type": "stdio",
+                            "command": "sh",
+                            "args": [".claude/scripts/build.sh"],
+                        },
+                        "xverif": {"env": {"XVERIF_MCP_BACKEND": "lsf"}},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.root / ".claude/mcp-catalog.overlay.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "soc-build-bazel": {
+                            "type": "stdio",
+                            "command": "sh",
+                            "args": [".claude/scripts/build.sh"],
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.root / ".claude/tool-profiles.overlay.json").write_text(
+            json.dumps(
+                {
+                    "profiles": {
+                        "default": {"servers": {"$add": ["soc-build-bazel"]}},
+                        "rtl": {"servers": {"$replace": ["claude-kit", "soc-build-bazel"]}},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        manifest = self.write_manifest(
+            '''schema_version = 1
+manage_profile = false
+manage_mcp = false
+roles = []
+skills = []
+framework = "soc"
+framework_configs = ["settings", "mcp", "mcp-catalog", "tool-profiles"]
+clients = ["claude", "opencode", "agy"]
+gitignore_generated = true
+gitignore_attached = true
+'''
+        )
+        res = attach_project(self.root, manifest=manifest)
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(attach_project(self.root, manifest=manifest)["changed"], [])
+
+        settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertIn("Bash(python3 scripts/custom.py:*)", settings["permissions"]["allow"])
+        self.assertIn("Bash(git log:*)", settings["permissions"]["allow"])
+        self.assertIn("WebFetch(domain:internal.example)", settings["permissions"]["deny"])
+        self.assertIn("soc-build-bazel", settings["enabledMcpjsonServers"])
+        self.assertIn("soc-integrate-bazel", settings["enabledMcpjsonServers"])
+        # Enabling a server in overlay automatically removes it from disabledMcpjsonServers
+        self.assertNotIn("soc-integrate-bazel", settings["disabledMcpjsonServers"])
+        self.assertEqual(settings["skillOverrides"]["soc-syn-pr"], "name-only")
+        self.assertNotIn("xverif-admin", settings["skillOverrides"])
+
+        mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))
+        self.assertIn("soc-build-bazel", mcp["mcpServers"])
+        self.assertEqual(mcp["mcpServers"]["xverif"]["env"], {"XVERIF_MCP_BACKEND": "lsf"})
+        self.assertEqual(mcp["mcpServers"]["xverif"]["command"], "sh")
+
+        profiles = json.loads((self.root / ".claude/tool-profiles.json").read_text(encoding="utf-8"))
+        self.assertIn("soc-build-bazel", profiles["profiles"]["default"]["servers"])
+        self.assertEqual(profiles["profiles"]["rtl"]["servers"], ["claude-kit", "soc-build-bazel"])
+
+        # Projected clients reflect the merged configs
+        oc = json.loads((self.root / ".opencode/opencode.json").read_text(encoding="utf-8"))
+        self.assertTrue(oc["mcp"]["soc-build-bazel"]["enabled"])
+        self.assertTrue(oc["mcp"]["soc-integrate-bazel"]["enabled"])
+        self.assertFalse(oc["mcp"]["silicon-crew-crg-gen"]["enabled"])
+        agy = json.loads((self.root / ".agents/plugins/kit/mcp_config.json").read_text(encoding="utf-8"))
+        self.assertIn("soc-build-bazel", agy["mcpServers"])
+        self.assertTrue(agy["mcpServers"]["crg-gen"]["disabled"])
+
+        # Generated configs are gitignored; overlays stay tracked
+        gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        for generated in ("/.mcp.json", "/.claude/settings.json", "/.claude/mcp-catalog.json", "/.claude/tool-profiles.json"):
+            self.assertIn(generated, gi_text)
+        st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
+        tracked = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
+        self.assertEqual(
+            tracked,
+            [
+                "?? .claude/kit-attachment.toml",
+                "?? .claude/mcp-catalog.overlay.json",
+                "?? .claude/mcp.overlay.json",
+                "?? .claude/project.toml",
+                "?? .claude/settings.overlay.json",
+                "?? .claude/tool-profiles.overlay.json",
+                "?? .gitignore",
+            ],
+        )
+
+        # Manual tampering of a generated config raises conflict instead of silently clobbering
+        (self.root / ".claude/settings.json").write_text('{"tampered": true}\n', encoding="utf-8")
+        with self.assertRaisesRegex(KitError, "conflicts"):
+            attach_project(self.root, manifest=manifest)
+
+    def test_bootstrap_framework_soc_synthesizes_all_configs_with_minimal_git_footprint(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        res = bootstrap_project(self.root, framework="soc")
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(
+            res["committed_files"],
+            [".claude/kit-attachment.toml", ".claude/project.toml", ".gitignore"],
+        )
+        for rel in (
+            ".claude/settings.json",
+            ".mcp.json",
+            ".claude/mcp-catalog.json",
+            ".claude/tool-profiles.json",
+            ".opencode/opencode.json",
+            ".agents/plugins/kit/mcp_config.json",
+        ):
+            self.assertTrue((self.root / rel).is_file(), rel)
+            self.assertFalse((self.root / rel).is_symlink(), rel)
+        st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
+        tracked = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
+        self.assertEqual(
+            tracked,
+            [
+                "?? .claude/kit-attachment.toml",
+                "?? .claude/project.toml",
+                "?? .gitignore",
+            ],
+        )
+
 if __name__ == "__main__":
     unittest.main()

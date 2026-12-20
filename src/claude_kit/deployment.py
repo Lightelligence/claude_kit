@@ -1,6 +1,7 @@
 """Non-destructive project attachment to a shared, versioned kit installation."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -193,6 +194,140 @@ def _validate_resource_tree(source: Path, boundary: Path, label: str) -> None:
         raise KitError(f"Cannot validate {label.lower()} resources") from exc
 
 
+_FRAMEWORK_CONFIG_SPECS: dict[str, tuple[str, str, str]] = {
+    "settings": (
+        "templates/settings.base.json",
+        ".claude/settings.overlay.json",
+        ".claude/settings.json",
+    ),
+    "mcp": (
+        "templates/mcp.base.json",
+        ".claude/mcp.overlay.json",
+        ".mcp.json",
+    ),
+    "mcp-catalog": (
+        "templates/mcp-catalog.base.json",
+        ".claude/mcp-catalog.overlay.json",
+        ".claude/mcp-catalog.json",
+    ),
+    "tool-profiles": (
+        "templates/tool-profiles.base.json",
+        ".claude/tool-profiles.overlay.json",
+        ".claude/tool-profiles.json",
+    ),
+}
+_LIST_DIRECTIVE_KEYS = frozenset({"$add", "$remove", "$replace"})
+
+
+def _merge_config_list(base: list[Any], overlay: Any, label: str) -> list[Any]:
+    if isinstance(overlay, list):
+        merged = copy.deepcopy(base)
+        for item in overlay:
+            if item not in merged:
+                merged.append(copy.deepcopy(item))
+        return merged
+    if isinstance(overlay, dict) and overlay and set(overlay) <= _LIST_DIRECTIVE_KEYS:
+        if "$replace" in overlay:
+            if set(overlay) != {"$replace"} or not isinstance(overlay["$replace"], list):
+                raise KitError(f"Invalid $replace list directive in {label}")
+            return copy.deepcopy(overlay["$replace"])
+        merged = copy.deepcopy(base)
+        if "$remove" in overlay:
+            if not isinstance(overlay["$remove"], list):
+                raise KitError(f"Invalid $remove list directive in {label}")
+            removals = overlay["$remove"]
+            merged = [item for item in merged if item not in removals]
+        if "$add" in overlay:
+            if not isinstance(overlay["$add"], list):
+                raise KitError(f"Invalid $add list directive in {label}")
+            for item in overlay["$add"]:
+                if item not in merged:
+                    merged.append(copy.deepcopy(item))
+        return merged
+    return copy.deepcopy(overlay)
+
+
+def _merge_config_dict(base: dict[str, Any], overlay: dict[str, Any], label: str) -> dict[str, Any]:
+    merged = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if value is None:
+            merged.pop(key, None)
+            continue
+        existing = merged.get(key)
+        if isinstance(existing, dict) and isinstance(value, dict):
+            merged[key] = _merge_config_dict(existing, value, f"{label}.{key}")
+        elif isinstance(existing, list):
+            merged[key] = _merge_config_list(existing, value, f"{label}.{key}")
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
+def _reconcile_settings_mcp_lists(merged: dict[str, Any], overlay: dict[str, Any]) -> None:
+    """Keep enabledMcpjsonServers and disabledMcpjsonServers mutually exclusive on overlay edits."""
+    enabled = merged.get("enabledMcpjsonServers")
+    disabled = merged.get("disabledMcpjsonServers")
+    if not isinstance(enabled, list) or not isinstance(disabled, list):
+        return
+    ov_enabled = overlay.get("enabledMcpjsonServers")
+    ov_disabled = overlay.get("disabledMcpjsonServers")
+    added_enabled: set[Any] = set()
+    if isinstance(ov_enabled, list):
+        added_enabled.update(ov_enabled)
+    elif isinstance(ov_enabled, dict):
+        for field in ("$add", "$replace"):
+            if isinstance(ov_enabled.get(field), list):
+                added_enabled.update(ov_enabled[field])
+    added_disabled: set[Any] = set()
+    if isinstance(ov_disabled, list):
+        added_disabled.update(ov_disabled)
+    elif isinstance(ov_disabled, dict):
+        for field in ("$add", "$replace"):
+            if isinstance(ov_disabled.get(field), list):
+                added_disabled.update(ov_disabled[field])
+    if added_enabled:
+        merged["disabledMcpjsonServers"] = [s for s in disabled if s not in added_enabled]
+    if added_disabled:
+        only_disabled = added_disabled - added_enabled
+        if only_disabled:
+            merged["enabledMcpjsonServers"] = [s for s in enabled if s not in only_disabled]
+
+
+def _render_framework_config(
+    root: Path,
+    framework_dir: Path,
+    config_name: str,
+) -> tuple[str, str]:
+    template_rel, overlay_rel, dest_rel = _FRAMEWORK_CONFIG_SPECS[config_name]
+    template_path = (framework_dir / template_rel).resolve(strict=True)
+    if not template_path.is_file() or not template_path.is_relative_to(framework_dir):
+        raise KitError(f"Framework config template is missing or invalid: {template_rel}")
+    try:
+        base = json.loads(template_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise KitError(f"Cannot read framework config template {template_rel}: {exc}") from exc
+    if not isinstance(base, dict):
+        raise KitError(f"Framework config template must be a JSON object: {template_rel}")
+
+    overlay_path = _checked_target(root, overlay_rel)
+    if overlay_path.is_symlink():
+        raise KitError(f"Project config overlay must not be a symlink: {overlay_rel}")
+    overlay: dict[str, Any] = {}
+    if overlay_path.exists():
+        try:
+            parsed = json.loads(overlay_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise KitError(f"Cannot read project config overlay {overlay_rel}: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise KitError(f"Project config overlay must be a JSON object: {overlay_rel}")
+        overlay = parsed
+
+    merged = _merge_config_dict(base, overlay, overlay_rel)
+    if config_name == "settings":
+        _reconcile_settings_mcp_lists(merged, overlay)
+    return dest_rel, _json(merged)
+
+
 def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | None:
     if value is None:
         return None
@@ -211,6 +346,7 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
         "aliases",
         "framework",
         "framework_exclude",
+        "framework_configs",
         "clients",
         "gitignore_generated",
         "gitignore_attached",
@@ -239,6 +375,18 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
     manifest["framework_exclude"] = _string_list(manifest.get("framework_exclude", []), "framework_exclude")
     if manifest["framework_exclude"] and not manifest.get("framework"):
         raise KitError("framework_exclude requires a framework")
+    manifest["framework_configs"] = _string_list(manifest.get("framework_configs", []), "framework_configs")
+    if manifest["framework_configs"]:
+        if not manifest.get("framework"):
+            raise KitError("framework_configs requires a framework")
+        unknown_configs = [item for item in manifest["framework_configs"] if item not in _FRAMEWORK_CONFIG_SPECS]
+        if unknown_configs:
+            raise KitError(
+                f"Unknown framework_configs entries: {', '.join(unknown_configs)}; "
+                f"supported: {', '.join(_FRAMEWORK_CONFIG_SPECS)}"
+            )
+        if "mcp" in manifest["framework_configs"] and manifest.get("manage_mcp", True):
+            raise KitError("Cannot combine manage_mcp = true with framework_configs including 'mcp'")
     kit_path = manifest.get("kit_path")
     if kit_path is not None:
         if not isinstance(kit_path, str) or not kit_path:
@@ -299,11 +447,16 @@ def _collect_attached_gitignore_patterns(
     managed_paths: set[str],
     prev_managed: set[str],
     framework_exclude: list[str],
+    managed_framework_configs: set[str] | None = None,
 ) -> list[str]:
     """Build compact gitignore patterns for attached kit resources without hiding project files."""
     patterns: list[str] = []
     by_subdir: dict[str, list[str]] = {}
+    fw_configs = managed_framework_configs or set()
     for rel in sorted(managed_paths):
+        if rel in fw_configs:
+            patterns.append(f"/{rel}")
+            continue
         if rel in _PROJECT_OWNED_ATTACHMENT_PATHS:
             continue
         parts = Path(rel).parts
@@ -437,6 +590,7 @@ def _attach_project(
 
     desired: dict[str, tuple[str, str]] = {}
     inactive_exclusions: list[str] = []
+    managed_framework_configs: set[str] = set()
 
     def add_desired(relative: str, kind: str, value: str) -> None:
         _checked_target(root, relative)
@@ -485,6 +639,13 @@ def _attach_project(
                 # Match catalog attachment behavior for Windows cross-drive installs.
                 link_target = str(source)
             add_desired(relative, "link", link_target)
+        for config_name in attachment.get("framework_configs", []):
+            dest_rel, rendered_json = _render_framework_config(root, framework, config_name)
+            dest_path = _checked_target(root, dest_rel)
+            if dest_path.is_symlink():
+                raise KitError(f"Framework config target must not be a symlink: {dest_rel}")
+            add_desired(dest_rel, "text", rendered_json)
+            managed_framework_configs.add(dest_rel)
 
     skill_targets = [(item, item) for item in selected_skills] + list(skill_aliases.items())
     for old, canonical in SKILL_ALIASES.items():
@@ -669,6 +830,7 @@ tools for configured checks and report missing prerequisites as unverified.
             attached_managed_keys,
             set(state["managed"]),
             attachment.get("framework_exclude", []) if attachment else [],
+            managed_framework_configs=managed_framework_configs,
         )
         if want_gitignore_attached
         else []
@@ -859,20 +1021,24 @@ def _render_bootstrap_manifest(
     *,
     kit_path: str | None,
     framework: str | None,
+    framework_configs: list[str],
     roles: list[str],
     skills: list[str],
     clients: list[str],
     gitignore: bool,
 ) -> str:
+    manage_mcp = "mcp" not in framework_configs
     lines = [
         "schema_version = 1",
         "manage_profile = true",
-        "manage_mcp = true",
+        f"manage_mcp = {'true' if manage_mcp else 'false'}",
     ]
     if kit_path is not None:
         lines.append(f"kit_path = {json.dumps(kit_path)}")
     if framework is not None:
         lines.append(f"framework = {json.dumps(framework)}")
+    if framework_configs:
+        lines.append(f"framework_configs = {json.dumps(framework_configs)}")
     lines.append(f"roles = {json.dumps(roles)}")
     lines.append(f"skills = {json.dumps(skills)}")
     lines.append(f"clients = {json.dumps(clients)}")
@@ -948,9 +1114,11 @@ def bootstrap_project(
             f"Attachment manifest already exists (pass --force to overwrite): {manifest_relative}"
         )
 
+    framework_configs = list(_FRAMEWORK_CONFIG_SPECS) if framework == "soc" else []
     manifest_text = _render_bootstrap_manifest(
         kit_path=kit_path,
         framework=framework,
+        framework_configs=framework_configs,
         roles=selected_roles,
         skills=selected_skills,
         clients=selected_clients,
@@ -961,13 +1129,14 @@ def bootstrap_project(
         manifest_override: dict[str, Any] = {
             "schema_version": 1,
             "manage_profile": True,
-            "manage_mcp": True,
+            "manage_mcp": "mcp" not in framework_configs,
             "roles": selected_roles,
             "skills": selected_skills,
             "aliases": {"roles": {}, "skills": {}},
             "skill_alias_details": {},
             "framework": framework,
             "framework_exclude": [],
+            "framework_configs": framework_configs,
             "clients": selected_clients,
             "gitignore_generated": gitignore,
             "gitignore_attached": gitignore,
@@ -1021,8 +1190,9 @@ def bootstrap_project(
     candidate_committed = [
         manifest_relative,
         attach_res.get("profile") or ".claude/project.toml",
-        ".mcp.json",
     ]
+    if not (gitignore and "mcp" in framework_configs):
+        candidate_committed.append(".mcp.json")
     if gitignore:
         candidate_committed.append(".gitignore")
     planned_or_changed = set(attach_res.get("changed", []))

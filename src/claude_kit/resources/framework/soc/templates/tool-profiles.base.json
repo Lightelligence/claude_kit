@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "rtl": {
+      "description": "RTL editing and scoped checks",
+      "servers": [
+        "claude-kit",
+        "soc-lsp"
+      ]
+    },
+    "dv": {
+      "description": "DV editing; choose compile or simulation explicitly",
+      "servers": [
+        "claude-kit",
+        "soc-lsp"
+      ]
+    },
+    "debug": {
+      "description": "Existing waveforms, coverage, bit and SVA analysis",
+      "servers": [
+        "claude-kit",
+        "xverif"
+      ]
+    },
+    "dv-debug": {
+      "description": "DV tools plus existing-evidence debug",
+      "servers": [
+        "claude-kit",
+        "soc-lsp",
+        "xverif"
+      ]
+    },
+    "registers": {
+      "description": "Register RTL, RAL, headers and documentation generation",
+      "servers": [
+        "silicon-crew:yml2reg"
+      ]
+    },
+    "crg": {
+      "description": "Clock and reset generation",
+      "servers": [
+        "silicon-crew:crg-gen"
+      ]
+    },
+    "integration": {
+      "description": "Bazel project graph and integration inspection",
+      "servers": [
+        "claude-kit",
+        "soc-integrate-bazel"
+      ]
+    },
+    "pd": {
+      "description": "Explicit physical-design workflow",
+      "servers": [
+        "silicon-crew:soc-openroad"
+      ]
+    },
+    "default": {
+      "description": "Daily RTL/DV core; optional tools are selected per task",
+      "servers": [
+        "claude-kit",
+        "soc-lsp"
+      ]
+    },
+    "collaboration": {
+      "description": "Requested Jira/Confluence work only",
+      "servers": [
+        "claude-kit",
+        "atlassian-dc"
+      ]
+    },
+    "all-tools": {
+      "description": "Explicit opt-in to all registered task surfaces",
+      "servers": [
+        "claude-kit",
+        "soc-integrate-bazel",
+        "soc-lsp",
+        "xverif",
+        "atlassian-dc",
+        "drawio",
+        "silicon-crew:yml2reg",
+        "silicon-crew:gen-asic-memmap",
+        "silicon-crew:gen-memwrap",
+        "silicon-crew:excel-yml-gen",
+        "silicon-crew:crg-req-to-design",
+        "silicon-crew:crg-gen",
+        "silicon-crew:cr-tree-diag-gen",
+        "silicon-crew:soc-openroad"
+      ]
+    }
+  },
+  "mcp_config": ".claude/mcp-catalog.json"
+}

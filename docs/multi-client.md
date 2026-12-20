@@ -18,7 +18,7 @@ What gets projected:
 
 - **Shared Rules**: `AGENTS.md` (created as a concise bridge if absent; existing project-owned `AGENTS.md` is preserved untouched and loaded directly by OpenCode and Antigravity).
 - **Shared Skills**: `.agents/skills/<name>` symlinked to `../../.claude/skills/<name>` (for OpenCode and Antigravity), skipping skills explicitly marked `"off"` in `.claude/settings.json` `skillOverrides`.
-- **Antigravity (`agy`)**: workspace plugin at `.agents/plugins/kit/` containing `plugin.json`, `mcp_config.json` (sanitizing `:` to `-` in server names and excluding legacy SSE servers with a diagnostic), and converted `agents/*.md` (mapping Claude `mcp__*` tools to `call_mcp_tool` and `Skill` to `read_file`).
+- **Antigravity (`agy`)**: workspace plugin at `.agents/plugins/kit/` containing `plugin.json`, `mcp_config.json` (stripping the long `silicon-crew:` prefix and sanitizing `:` to `-` so tool names stay under Antigravity's 64-character limit, while excluding legacy SSE servers with a diagnostic), and converted `agents/*.md` (mapping Claude `mcp__*` tools to `call_mcp_tool` and `Skill` to `read_file`).
 - **OpenCode**: `.opencode/opencode.json` (`mcp` block generated with `:` sanitized to `-`, preserving existing top-level keys like `provider`/`model`; pass `--force` once to adopt an existing unmanaged `.opencode/opencode.json`) and `.opencode/agents/*.md`.
 
 All project-relative stdio MCP scripts are automatically wrapped in a portable `git rev-parse --show-toplevel` launcher with `PROJ_DIR` exported so they work regardless of client working directory.
@@ -76,5 +76,6 @@ claude-kit attach --manifest .claude/kit-attachment.toml
 
 ### Manifest Keys
 
+- `framework_configs = ["settings", "mcp", "mcp-catalog", "tool-profiles"]`: synthesizes `.claude/settings.json`, `.mcp.json`, `.claude/mcp-catalog.json`, and `.claude/tool-profiles.json` as regular files by deep-merging the shared `framework/<name>/templates/*.base.json` defaults with optional project-local `*.overlay.json` deltas under `.claude/` (`settings.overlay.json`, `mcp.overlay.json`, `mcp-catalog.overlay.json`, `tool-profiles.overlay.json`). Objects deep-merge (`null` removes a key), lists append/dedupe (or support `{"$add": [...], "$remove": [...]}` / `{"$replace": [...]}`), and `enabledMcpjsonServers`/`disabledMcpjsonServers` stay mutually exclusive automatically.
 - `gitignore_generated = true`: maintains the `# >>> claude-kit generated (managed; do not edit) >>>` block in `.gitignore` for `clients sync` outputs (`/.agents/`, `/.opencode/agents/`, state files, plus generated `/AGENTS.md` and `/.opencode/opencode.json` when no custom keys exist).
-- `gitignore_attached = true`: also adds compact ignore patterns for attached kit links/wrappers (for example `/.claude/skills/` and `/.claude/agents/`) while preserving explicit path accuracy if a directory mixes project-owned files.
+- `gitignore_attached = true`: also adds compact ignore patterns for attached kit links/wrappers and synthesized `framework_configs` outputs (for example `/.claude/skills/`, `/.claude/agents/`, `/.claude/settings.json`, `/.mcp.json`) while keeping project-owned files and `*.overlay.json` deltas tracked in Git.
