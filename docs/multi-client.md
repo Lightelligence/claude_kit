@@ -17,7 +17,7 @@ When `--clients` is omitted, `clients sync` uses `clients` from `.claude/kit-att
 What gets projected:
 
 - **Shared Rules**: `AGENTS.md` (created as a concise bridge if absent; existing project-owned `AGENTS.md` is preserved untouched and loaded directly by OpenCode and Antigravity).
-- **Shared Skills**: `.agents/skills/<name>` symlinked to `../../.claude/skills/<name>` (for OpenCode and Antigravity), skipping skills explicitly marked `"off"` in `.claude/settings.json` `skillOverrides`.
+- **Shared Skills**: `.agents/skills/<name>` symlinked to `../../.claude/skills/<name>` (for OpenCode and Antigravity), skipping skills explicitly marked `"off"` in `.claude/settings.json` `skillOverrides` or `hidden = true` in `.claude/kit-attachment.toml` `[aliases.skills.<name>]`.
 - **Antigravity (`agy`)**: workspace plugin at `.agents/plugins/kit/` containing `plugin.json`, `mcp_config.json` (stripping the long `silicon-crew:` prefix and sanitizing `:` to `-` so tool names stay under Antigravity's 64-character limit, while excluding legacy SSE servers with a diagnostic), and converted `agents/*.md` (mapping Claude `mcp__*` tools to `call_mcp_tool` and `Skill` to `read_file`).
 - **OpenCode**: `.opencode/opencode.json` (`mcp` block generated with `:` sanitized to `-`, preserving existing top-level keys like `provider`/`model`; pass `--force` once to adopt an existing unmanaged `.opencode/opencode.json`) and `.opencode/agents/*.md`.
 

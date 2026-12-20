@@ -137,16 +137,16 @@ def _aliases(value: Any, label: str) -> dict[str, str]:
     return aliases
 
 
-def _skill_aliases(value: Any) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+def _skill_aliases(value: Any) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
     """Keep string aliases compatible; optionally narrow native discovery/scope."""
     if not isinstance(value, dict):
         raise KitError("Attachment manifest aliases.skills must be a table")
     resources: dict[str, str] = {}
-    details: dict[str, dict[str, str]] = {}
+    details: dict[str, dict[str, Any]] = {}
     for name, entry in value.items():
         if isinstance(entry, dict):
-            if set(entry) - {"resource", "description", "scope"} or "resource" not in entry:
-                raise KitError(f"Skill alias {name} requires resource and accepts only description/scope")
+            if set(entry) - {"resource", "description", "scope", "hidden"} or "resource" not in entry:
+                raise KitError(f"Skill alias {name} requires resource and accepts only description/scope/hidden")
             details[name] = {}
             for field in ("description", "scope"):
                 if field in entry:
@@ -154,6 +154,10 @@ def _skill_aliases(value: Any) -> tuple[dict[str, str], dict[str, dict[str, str]
                     if not isinstance(text, str) or not text.strip() or len(text) > 2000 or "\x00" in text:
                         raise KitError(f"Skill alias {name} {field} must be non-empty text of at most 2000 characters")
                     details[name][field] = text.strip()
+            if "hidden" in entry:
+                if not isinstance(entry["hidden"], bool):
+                    raise KitError(f"Skill alias {name} hidden must be a boolean")
+                details[name]["hidden"] = entry["hidden"]
             resources[name] = entry["resource"]
         else:
             resources[name] = entry
@@ -297,6 +301,8 @@ def _render_framework_config(
     root: Path,
     framework_dir: Path,
     config_name: str,
+    *,
+    allowed_mcp_servers: set[str] | None = None,
 ) -> tuple[str, str]:
     template_rel, overlay_rel, dest_rel = _FRAMEWORK_CONFIG_SPECS[config_name]
     template_path = (framework_dir / template_rel).resolve(strict=True)
@@ -308,6 +314,20 @@ def _render_framework_config(
         raise KitError(f"Cannot read framework config template {template_rel}: {exc}") from exc
     if not isinstance(base, dict):
         raise KitError(f"Framework config template must be a JSON object: {template_rel}")
+
+    if allowed_mcp_servers is not None:
+        if config_name == "mcp" and isinstance(base.get("mcpServers"), dict):
+            base = copy.deepcopy(base)
+            base["mcpServers"] = {
+                name: spec
+                for name, spec in base["mcpServers"].items()
+                if name in allowed_mcp_servers
+            }
+        elif config_name == "settings":
+            base = copy.deepcopy(base)
+            for key in ("enabledMcpjsonServers", "disabledMcpjsonServers"):
+                if isinstance(base.get(key), list):
+                    base[key] = [s for s in base[key] if s in allowed_mcp_servers]
 
     overlay_path = _checked_target(root, overlay_rel)
     if overlay_path.is_symlink():
@@ -345,6 +365,7 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
         "skills",
         "aliases",
         "framework",
+        "framework_bundles",
         "framework_exclude",
         "framework_configs",
         "clients",
@@ -372,6 +393,14 @@ def _load_manifest(root: Path, value: str | Path | None) -> dict[str, Any] | Non
     }
     if manifest.get("framework") not in (None, "soc"):
         raise KitError("Unknown framework; supported value is soc")
+    if "framework_bundles" in manifest:
+        manifest["framework_bundles"] = _string_list(manifest["framework_bundles"], "framework_bundles")
+        if not manifest.get("framework"):
+            raise KitError("framework_bundles requires a framework")
+        if not manifest["framework_bundles"]:
+            raise KitError("framework_bundles must not be empty")
+    else:
+        manifest["framework_bundles"] = None
     manifest["framework_exclude"] = _string_list(manifest.get("framework_exclude", []), "framework_exclude")
     if manifest["framework_exclude"] and not manifest.get("framework"):
         raise KitError("framework_exclude requires a framework")
@@ -666,9 +695,32 @@ def _attach_project(
         if not framework.is_relative_to(resources):
             raise KitError("Framework escapes kit resources")
         catalog = json.loads((framework / "manifest.json").read_text(encoding="utf-8"))
-        files = _string_list(catalog.get("files"), "framework files")
-        if catalog.get("schema_version") != 1 or len(files) != len(set(files)):
+        if catalog.get("schema_version") != 1:
             raise KitError("Invalid framework manifest")
+        bundles_map = catalog.get("bundles")
+        selected_bundles = attachment.get("framework_bundles")
+        allowed_mcp_servers: set[str] | None = None
+        if selected_bundles is not None:
+            if not isinstance(bundles_map, dict):
+                raise KitError("Framework manifest does not define bundles")
+            unknown_bundles = [b for b in selected_bundles if b not in bundles_map]
+            if unknown_bundles:
+                raise KitError(
+                    f"Unknown framework_bundles entries: {', '.join(unknown_bundles)}; "
+                    f"supported: {', '.join(sorted(bundles_map))}"
+                )
+            files = sorted({rel for b in selected_bundles for rel in _string_list(bundles_map[b], f"bundle {b}")})
+            bundle_mcp = catalog.get("bundle_mcp_servers")
+            if isinstance(bundle_mcp, dict):
+                allowed_mcp_servers = {
+                    str(srv)
+                    for b in selected_bundles
+                    for srv in bundle_mcp.get(b, [])
+                }
+        else:
+            files = _string_list(catalog.get("files"), "framework files")
+            if len(files) != len(set(files)):
+                raise KitError("Invalid framework manifest")
         excluded = set(attachment["framework_exclude"])
         for relative in sorted(excluded - set(files)):
             # Consumer-owned files may stay excluded across dependency versions
@@ -695,7 +747,9 @@ def _attach_project(
                 link_target = str(source)
             add_desired(relative, "link", link_target)
         for config_name in attachment.get("framework_configs", []):
-            dest_rel, rendered_json = _render_framework_config(root, framework, config_name)
+            dest_rel, rendered_json = _render_framework_config(
+                root, framework, config_name, allowed_mcp_servers=allowed_mcp_servers
+            )
             dest_path = _checked_target(root, dest_rel)
             if dest_path.is_symlink():
                 raise KitError(f"Framework config target must not be a symlink: {dest_rel}")
@@ -1083,6 +1137,7 @@ def _render_bootstrap_manifest(
     *,
     kit_path: str | None,
     framework: str | None,
+    framework_bundles: list[str] | None,
     framework_configs: list[str],
     roles: list[str],
     skills: list[str],
@@ -1099,6 +1154,8 @@ def _render_bootstrap_manifest(
         lines.append(f"kit_path = {json.dumps(kit_path)}")
     if framework is not None:
         lines.append(f"framework = {json.dumps(framework)}")
+    if framework_bundles:
+        lines.append(f"framework_bundles = {json.dumps(framework_bundles)}")
     if framework_configs:
         lines.append(f"framework_configs = {json.dumps(framework_configs)}")
     lines.append(f"roles = {json.dumps(roles)}")
@@ -1114,6 +1171,7 @@ def bootstrap_project(
     *,
     kit_path: str | None = None,
     framework: str | None = None,
+    framework_bundles: str | list[str] | None = None,
     clients: list[str] | tuple[str, ...] | str | None = None,
     skills: str | list[str] | None = None,
     roles: str | list[str] | None = None,
@@ -1176,10 +1234,23 @@ def bootstrap_project(
             f"Attachment manifest already exists (pass --force to overwrite): {manifest_relative}"
         )
 
+    selected_bundles: list[str] | None = None
+    if framework_bundles is not None:
+        if not framework:
+            raise KitError("framework_bundles requires a framework")
+        if isinstance(framework_bundles, str):
+            selected_bundles = [p.strip() for p in framework_bundles.split(",") if p.strip()]
+        else:
+            selected_bundles = [str(p).strip() for p in framework_bundles if str(p).strip()]
+        selected_bundles = list(dict.fromkeys(selected_bundles))
+        if not selected_bundles:
+            raise KitError("framework_bundles must not be empty")
+
     framework_configs = list(_FRAMEWORK_CONFIG_SPECS) if framework == "soc" else []
     manifest_text = _render_bootstrap_manifest(
         kit_path=kit_path,
         framework=framework,
+        framework_bundles=selected_bundles,
         framework_configs=framework_configs,
         roles=selected_roles,
         skills=selected_skills,
@@ -1197,6 +1268,7 @@ def bootstrap_project(
             "aliases": {"roles": {}, "skills": {}},
             "skill_alias_details": {},
             "framework": framework,
+            "framework_bundles": selected_bundles,
             "framework_exclude": [],
             "framework_configs": framework_configs,
             "clients": selected_clients,

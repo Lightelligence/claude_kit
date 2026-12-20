@@ -1,7 +1,7 @@
 ---
 name: rtl-dv-review
 version: 1
-description: Perform read-only RTL/DV review and evidence review before handoff or sign-off.
+description: Perform read-only RTL/DV review and evidence review before handoff or sign-off (playbook; delegate independent audit to soc-reviewer).
 ---
 
 # RTL/DV Review

@@ -1,7 +1,7 @@
 ---
 name: dv-engineering
 version: 1
-description: Plan and implement focused RTL/DV tests with explicit scenarios, static validation, and an approval gate before simulation.
+description: Plan and implement focused RTL/DV tests with explicit scenarios, static validation, and an approval gate before simulation (playbook; delegate isolated DV work to soc-verification-engineer).
 ---
 
 # DV Engineering

@@ -565,23 +565,34 @@ def _project_agents_bridge_md(root: Path) -> str:
 
 
 def _load_disabled_project_skills(root: Path) -> set[str]:
+    disabled: set[str] = set()
     settings_path = root / ".claude/settings.json"
-    if not settings_path.is_file():
-        return set()
-    try:
-        settings = json.loads(settings_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise KitError(f"Cannot read .claude/settings.json: {exc}") from exc
-    if not isinstance(settings, dict):
-        return set()
-    overrides = settings.get("skillOverrides")
-    if not isinstance(overrides, dict):
-        return set()
-    return {
-        str(name)
-        for name, mode in overrides.items()
-        if isinstance(mode, str) and mode.strip().lower() == "off"
-    }
+    if settings_path.is_file():
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise KitError(f"Cannot read .claude/settings.json: {exc}") from exc
+        if isinstance(settings, dict):
+            overrides = settings.get("skillOverrides")
+            if isinstance(overrides, dict):
+                disabled.update(
+                    str(name)
+                    for name, mode in overrides.items()
+                    if isinstance(mode, str) and mode.strip().lower() == "off"
+                )
+    manifest_path = root / ".claude/kit-attachment.toml"
+    if manifest_path.is_file():
+        try:
+            manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            manifest = {}
+        if isinstance(manifest, dict):
+            aliases = manifest.get("aliases")
+            if isinstance(aliases, dict) and isinstance(aliases.get("skills"), dict):
+                for name, entry in aliases["skills"].items():
+                    if isinstance(entry, dict) and entry.get("hidden") is True:
+                        disabled.add(str(name))
+    return disabled
 
 
 def _load_manifest_clients(root: Path) -> list[str] | None:

@@ -161,3 +161,22 @@ class FrameworkTests(unittest.TestCase):
                         sync.run(write=True)
             self.assertEqual(source.read_text(), 'shared original')
             self.assertTrue(alias.is_symlink())
+
+    def test_framework_manifest_matches_disk_and_bundles_partition_all_files(self):
+        fw_root = resource_root() / 'framework/soc'
+        manifest = json.loads((fw_root / 'manifest.json').read_text(encoding='utf-8'))
+        disk_files = sorted(
+            p.relative_to(fw_root).as_posix()
+            for p in (fw_root / '.claude').rglob('*')
+            if p.is_file() and '__pycache__' not in p.parts
+        )
+        self.assertFalse(any(p.endswith('openai.yaml') for p in disk_files))
+        bundles = manifest['bundles']
+        seen: list[str] = []
+        for bundle_files in bundles.values():
+            seen.extend(bundle_files)
+        self.assertEqual(len(seen), len(set(seen)), 'bundle files must be disjoint')
+        self.assertEqual(sorted(seen), disk_files)
+        default_files = sorted(f for b in manifest['default_bundles'] for f in bundles[b])
+        self.assertEqual(manifest['files'], default_files)
+        self.assertNotIn('dev', manifest['default_bundles'])

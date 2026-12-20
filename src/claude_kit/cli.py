@@ -152,6 +152,10 @@ def build_parser() -> argparse.ArgumentParser:
     bootstrap.add_argument("--kit-path", help="Optional vendored submodule path (omit for shared install)")
     bootstrap.add_argument("--framework", choices=("soc",), help="Optional shared framework (e.g. soc)")
     bootstrap.add_argument(
+        "--framework-bundles",
+        help="Optional comma-separated framework bundles (e.g. core,bazel,xwiki)",
+    )
+    bootstrap.add_argument(
         "--clients",
         default="claude,opencode,agy",
         help="Comma-separated clients (default: claude,opencode,agy)",
@@ -476,6 +480,7 @@ def handle_bootstrap(args: argparse.Namespace) -> int:
             root,
             kit_path=args.kit_path,
             framework=args.framework,
+            framework_bundles=args.framework_bundles,
             clients=args.clients,
             skills=args.skills,
             roles=args.roles,

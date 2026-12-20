@@ -16,6 +16,7 @@ kit_path = "third_party/claude_kit"
 roles = []
 skills = []
 framework = "soc"
+framework_bundles = ["core", "bazel", "xwiki"] # optional; omit for default runtime bundles (excludes dev tests/examples)
 framework_configs = ["settings", "mcp", "mcp-catalog", "tool-profiles"]
 # Optional project overrides; each exact path must exist in the framework manifest.
 framework_exclude = []

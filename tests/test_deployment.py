@@ -1008,5 +1008,51 @@ gitignore_attached = true
             ],
         )
 
+    def test_framework_bundles_filter_files_mcp_and_hidden_aliases(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        (self.root / ".claude").mkdir(parents=True)
+        (self.root / ".claude/project.toml").write_text('schema_version = 1\n[project]\nid = "demo"\n', encoding="utf-8")
+        manifest = self.write_manifest(
+            '''schema_version = 1
+manage_profile = false
+manage_mcp = false
+roles = []
+skills = []
+framework = "soc"
+framework_bundles = ["core", "bazel"]
+framework_configs = ["settings", "mcp", "mcp-catalog", "tool-profiles"]
+clients = ["claude", "opencode", "agy"]
+gitignore_generated = true
+gitignore_attached = true
+
+[aliases.skills.legacy-alias]
+resource = "rtl-dv-kit"
+description = "Deprecated compatibility alias."
+hidden = true
+'''
+        )
+        res = attach_project(self.root, manifest=manifest)
+        self.assertEqual(res["status"], "passed")
+        self.assertTrue((self.root / ".claude/agents/soc-reviewer.md").is_symlink())
+        self.assertTrue((self.root / ".claude/agents/soc-integrator.md").is_symlink())
+        self.assertTrue((self.root / ".claude/rules/22_toolchain_bazel.md").is_symlink())
+        # Excluded bundles are not attached
+        self.assertFalse((self.root / ".claude/agents/soc-crg-engineer.md").exists())
+        self.assertFalse((self.root / ".claude/agents/soc-pd-engineer.md").exists())
+        self.assertFalse((self.root / ".claude/skills/soc-build").exists())
+        self.assertFalse((self.root / ".claude/skills/crg-gen").exists())
+        self.assertFalse((self.root / ".claude/skills/xwiki").exists())
+        self.assertFalse((self.root / ".claude/scripts/tests").exists())
+        # MCP servers filtered to core + bazel
+        mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+        self.assertEqual(sorted(mcp), ["atlassian-dc", "claude-kit", "soc-integrate-bazel", "soc-lsp", "xverif"])
+        settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(settings["disabledMcpjsonServers"], ["soc-integrate-bazel"])
+        # Hidden skill alias exists in .claude/skills but is not projected to .agents/skills
+        self.assertTrue((self.root / ".claude/skills/legacy-alias/SKILL.md").is_file())
+        self.assertFalse((self.root / ".agents/skills/legacy-alias").exists())
+
 if __name__ == "__main__":
     unittest.main()
