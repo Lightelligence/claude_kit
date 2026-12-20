@@ -74,12 +74,13 @@ class ClientConversionTests(unittest.TestCase):
         self.assertEqual(agy["atlassian-dc"]["args"][0], "-c")
         self.assertIn("git rev-parse --show-toplevel", agy["atlassian-dc"]["args"][1])
         self.assertEqual(agy["atlassian-dc"]["args"][3], ".claude/scripts/atlassian_mcp.sh")
-        self.assertTrue(agy["silicon-crew-crg-gen"]["disabled"])
+        self.assertTrue(agy["crg-gen"]["disabled"])
         self.assertNotIn("silicon-crew:crg-gen", agy)
+        self.assertNotIn("silicon-crew-crg-gen", agy)
         self.assertEqual(agy["drawio"]["url"], "https://mcp.draw.io/mcp")
         self.assertEqual(agy["xverif"]["env"], {"XVERIF_MCP_BACKEND": "fsdb"})
         self.assertNotIn("type", agy["atlassian-dc"])
-        self.assertIn('export PROJ_DIR="$repo_root";', agy["silicon-crew-crg-gen"]["args"][1])
+        self.assertIn('export PROJ_DIR="$repo_root";', agy["crg-gen"]["args"][1])
 
         oc = render_opencode_mcp_dict(servers, project_scoped=True)
         self.assertIn("silicon-crew-crg-gen", oc)
@@ -102,6 +103,14 @@ class ClientConversionTests(unittest.TestCase):
             render_opencode_mcp_dict(servers, project_scoped=True)
         with self.assertRaisesRegex(KitError, "collision"):
             render_antigravity_mcp_dict(servers, project_scoped=True)
+        with self.assertRaisesRegex(KitError, "collision"):
+            render_antigravity_mcp_dict(
+                {
+                    "silicon-crew:crg-gen": {"command": "tool1"},
+                    "crg-gen": {"command": "tool2"},
+                },
+                project_scoped=True,
+            )
 
     def test_agent_converters_support_yaml_block_and_inline_tools(self):
         with tempfile.TemporaryDirectory() as td:
@@ -214,7 +223,7 @@ class ProjectClientsSyncTests(unittest.TestCase):
         self.assertTrue((plugin_dir / "agents/soc-test.md").is_file())
         self.assertFalse((self.root / ".agents/skills/disabled-skill").exists())
         agy_mcp = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
-        self.assertTrue(agy_mcp["mcpServers"]["silicon-crew-yml2reg"]["disabled"])
+        self.assertTrue(agy_mcp["mcpServers"]["yml2reg"]["disabled"])
         self.assertNotIn("disabled", agy_mcp["mcpServers"]["claude-kit"])
 
         oc = json.loads((self.root / ".opencode/opencode.json").read_text(encoding="utf-8"))

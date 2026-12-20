@@ -315,6 +315,11 @@ def _normalize_stdio_for_user(spec: dict[str, Any]) -> tuple[str, list[str], str
 
 
 def sanitize_antigravity_server_name(name: str) -> str:
+    # Strip the long "silicon-crew:" namespace prefix so plugin-prefixed tool
+    # names ("mcp_kit_<server>_<tool>") stay comfortably within Antigravity's
+    # 64-character tool-name limit.
+    if name.startswith("silicon-crew:"):
+        name = name[len("silicon-crew:") :]
     return re.sub(r"[^A-Za-z0-9_-]", "-", name)
 
 
@@ -1341,13 +1346,14 @@ def sync_user_clients(
             agy_rendered = render_antigravity_mcp_dict(
                 mcp_master, project_scoped=False, diagnostics=diagnostics
             )["mcpServers"]
+            agy_retired = {sanitize_antigravity_server_name(n) for n in retired_mcp_names}
             desired[agy_cfg_rel] = (
                 "merge",
                 _merge_json_mcp_file(
                     agy_cfg_path,
                     container_key="mcpServers",
                     desired_servers=agy_rendered,
-                    retired_names=retired_mcp_names,
+                    retired_names=agy_retired,
                     default_doc={"mcpServers": {}},
                     allow_zero_byte_repair=True,
                 ),
