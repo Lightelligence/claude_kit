@@ -1,4 +1,4 @@
-"""Unified multi-client projection for Claude Code, OpenCode, Codex, and Antigravity (agy)."""
+"""Unified multi-client projection for Claude Code, OpenCode, and Antigravity (agy)."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +15,7 @@ from .core import KitError, resource_root, skill_catalog
 from .deployment import _checked_target, _fingerprint, _json, _link_fingerprint
 from .tool_profiles import _load_project_configuration
 
-SUPPORTED_CLIENTS = ("claude", "opencode", "codex", "agy")
+SUPPORTED_CLIENTS = ("claude", "opencode", "agy")
 
 _ANTIGRAVITY_ALLOWED_MCP_KEYS = (
     "command",
@@ -41,6 +41,7 @@ _CLAUDE_TO_ANTIGRAVITY_TOOLS = {
     "Read": ("read_file",),
     "Glob": ("read_file",),
     "Grep": ("read_file",),
+    "Skill": ("read_file",),
     "Edit": ("edit_file",),
     "MultiEdit": ("edit_file",),
     "Write": ("write_file",),
@@ -49,7 +50,6 @@ _CLAUDE_TO_ANTIGRAVITY_TOOLS = {
     "WebFetch": ("search_web",),
 }
 
-_TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 GITIGNORE_START_MARKER = "# >>> claude-kit generated (managed; do not edit) >>>"
 GITIGNORE_END_MARKER = "# <<< claude-kit generated <<<"
 _GIT_ROOT_SCRIPT_WRAPPER = (
@@ -216,6 +216,9 @@ def convert_agent_to_antigravity(
                 for native in _CLAUDE_TO_ANTIGRAVITY_TOOLS[tool]:
                     if native not in mapped_tools:
                         mapped_tools.append(native)
+            elif tool.startswith("mcp__"):
+                if "call_mcp_tool" not in mapped_tools:
+                    mapped_tools.append("call_mcp_tool")
             else:
                 dropped.append(tool)
         if dropped and diagnostics is not None:
@@ -273,7 +276,7 @@ def _wrap_project_stdio(
         and "git rev-parse --show-toplevel" in args[1]
     ):
         script_body = args[1]
-        if client == "opencode" and "PROJ_DIR=" not in script_body:
+        if client in ("opencode", "agy") and "PROJ_DIR=" not in script_body:
             if "|| exit 1;" in script_body:
                 script_body = script_body.replace(
                     "|| exit 1;",
@@ -434,109 +437,6 @@ def render_opencode_mcp_dict(
     return rendered
 
 
-def _toml_key(key: str) -> str:
-    return key if _TOML_BARE_KEY_RE.fullmatch(key) else json.dumps(key, ensure_ascii=False)
-
-
-def _toml_scalar(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        return repr(value)
-    if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, list):
-        return "[" + ", ".join(_toml_scalar(item) for item in value) + "]"
-    raise KitError(f"Unsupported TOML scalar value: {type(value).__name__}")
-
-
-def dump_toml(document: dict[str, Any], header_comment: str | None = None) -> str:
-    """Serialize a nested dict of TOML primitives deterministically."""
-    lines: list[str] = []
-    if header_comment:
-        for line in header_comment.splitlines():
-            lines.append(f"# {line}" if line else "#")
-        lines.append("")
-
-    def emit_table(prefix: list[str], table: dict[str, Any]) -> None:
-        scalars: list[tuple[str, Any]] = []
-        subtables: list[tuple[str, dict[str, Any]]] = []
-        for k, v in table.items():
-            if isinstance(v, dict):
-                subtables.append((k, v))
-            elif isinstance(v, list) and any(isinstance(item, dict) for item in v):
-                raise KitError(f"Array of tables is not supported in TOML serializer: {k}")
-            else:
-                scalars.append((k, v))
-        if prefix and (scalars or not subtables):
-            lines.append("[" + ".".join(_toml_key(part) for part in prefix) + "]")
-        for k, v in scalars:
-            lines.append(f"{_toml_key(k)} = {_toml_scalar(v)}")
-        if prefix and scalars and subtables:
-            lines.append("")
-        elif not prefix and scalars and subtables:
-            lines.append("")
-        for idx, (k, v) in enumerate(subtables):
-            emit_table([*prefix, k], v)
-            if idx + 1 < len(subtables) and lines and lines[-1] != "":
-                lines.append("")
-
-    emit_table([], document)
-    while lines and lines[-1] == "":
-        lines.pop()
-    return ("\n".join(lines) + "\n") if lines else ""
-
-
-def render_codex_mcp_tables(
-    servers: dict[str, dict[str, Any]],
-    *,
-    project_scoped: bool,
-    diagnostics: list[str] | None = None,
-) -> dict[str, dict[str, Any]]:
-    """Build Codex `mcp_servers` table mapping."""
-    rendered: dict[str, dict[str, Any]] = {}
-    for name in sorted(servers):
-        spec = servers[name]
-        if not isinstance(spec, dict):
-            continue
-        enabled = not bool(spec.get("disabled", False))
-        table: dict[str, Any] = {}
-        if "url" in spec and spec["url"]:
-            if _is_legacy_sse(spec) and diagnostics is not None:
-                diagnostics.append(
-                    f"mcp {name}: legacy /sse URL emitted as url for codex"
-                )
-            table["url"] = spec["url"]
-            table["enabled"] = enabled
-            if isinstance(spec.get("headers"), dict) and spec["headers"]:
-                table["http_headers"] = dict(spec["headers"])
-        elif "command" in spec and spec["command"]:
-            if project_scoped:
-                cmd, args = _wrap_project_stdio(
-                    str(spec["command"]),
-                    [str(a) for a in spec.get("args", [])],
-                    client="codex",
-                )
-                cwd = spec.get("cwd")
-            else:
-                cmd, args, cwd = _normalize_stdio_for_user(spec)
-            table["command"] = cmd
-            table["args"] = args
-            table["enabled"] = enabled
-            if cwd is not None:
-                table["cwd"] = cwd
-        else:
-            if diagnostics is not None:
-                diagnostics.append(f"mcp {name}: skipped server without command or url")
-            continue
-        if isinstance(spec.get("env"), dict) and spec["env"]:
-            table["env"] = dict(spec["env"])
-        rendered[name] = table
-    return rendered
-
-
 def _load_project_mcp_servers(
     root: Path, profile_name: str | None = None
 ) -> dict[str, dict[str, Any]]:
@@ -629,7 +529,7 @@ def collect_client_gitignore_patterns(
     patterns: list[str] = ["/.claude/kit-state.json", "/.claude/clients-state.json"]
     if extra_patterns:
         patterns.extend(extra_patterns)
-    if any(c in clients for c in ("opencode", "codex", "agy")):
+    if any(c in clients for c in ("opencode", "agy")):
         patterns.append("/.agents/")
         if generated_agents_md:
             patterns.append("/AGENTS.md")
@@ -637,8 +537,6 @@ def collect_client_gitignore_patterns(
         patterns.append("/.opencode/agents/")
         if opencode_purely_generated:
             patterns.append("/.opencode/opencode.json")
-    if "codex" in clients:
-        patterns.append("/.codex/config.toml")
     return list(dict.fromkeys(patterns))
 
 
@@ -661,15 +559,49 @@ def _project_agents_bridge_md(root: Path) -> str:
     )
 
 
+def _load_disabled_project_skills(root: Path) -> set[str]:
+    settings_path = root / ".claude/settings.json"
+    if not settings_path.is_file():
+        return set()
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise KitError(f"Cannot read .claude/settings.json: {exc}") from exc
+    if not isinstance(settings, dict):
+        return set()
+    overrides = settings.get("skillOverrides")
+    if not isinstance(overrides, dict):
+        return set()
+    return {
+        str(name)
+        for name, mode in overrides.items()
+        if isinstance(mode, str) and mode.strip().lower() == "off"
+    }
+
+
+def _load_manifest_clients(root: Path) -> list[str] | None:
+    manifest_path = root / ".claude/kit-attachment.toml"
+    if not manifest_path.is_file():
+        return None
+    try:
+        data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("clients"), list) and data["clients"]:
+        return normalize_clients(data["clients"])
+    return None
+
+
 def _discover_project_skills(
     root: Path, diagnostics: list[str]
 ) -> list[tuple[str, Path]]:
     skills_dir = root / ".claude/skills"
     if not skills_dir.is_dir():
         return []
+    disabled_skills = _load_disabled_project_skills(root)
     discovered: list[tuple[str, Path]] = []
     for entry in sorted(skills_dir.iterdir(), key=lambda p: p.name):
-        if not entry.is_dir():
+        if not entry.is_dir() or entry.name in disabled_skills:
             continue
         skill_md = entry / "SKILL.md"
         if not skill_md.is_file():
@@ -935,11 +867,15 @@ def sync_project_clients(
     manage_gitignore: bool | None = None,
     extra_gitignore_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Project canonical `.claude/` + `.mcp.json` into OpenCode, Codex, and Antigravity."""
+    """Project canonical `.claude/` + `.mcp.json` into OpenCode and Antigravity."""
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise KitError("Project root must be a directory")
-    selected_clients = normalize_clients(clients)
+    if clients is None:
+        manifest_clients = _load_manifest_clients(root)
+        selected_clients = manifest_clients if manifest_clients is not None else list(SUPPORTED_CLIENTS)
+    else:
+        selected_clients = normalize_clients(clients)
 
     state_relative = ".claude/clients-state.json"
     state_path = _checked_target(root, state_relative)
@@ -975,7 +911,7 @@ def sync_project_clients(
     skills = _discover_project_skills(root, skill_diagnostics)
     agents = _discover_project_agents(root)
 
-    needs_shared_agents = any(c in selected_clients for c in ("opencode", "codex", "agy"))
+    needs_shared_agents = any(c in selected_clients for c in ("opencode", "agy"))
     if needs_shared_agents:
         agents_md_path = root / "AGENTS.md"
         if (agents_md_path.exists() or agents_md_path.is_symlink()) and "AGENTS.md" not in prev_managed:
@@ -996,19 +932,17 @@ def sync_project_clients(
             "name": "kit",
             "displayName": "Project AI Kit (claude_kit)",
             "version": "1.0.0",
-            "description": "Project-scoped MCP servers, subagents, and bridge rules synced by claude_kit.",
+            "description": "Project-scoped MCP servers and subagents synced by claude_kit.",
         }
         desired[f"{plugin_root}/plugin.json"] = ("text", _json(plugin_manifest))
         agy_mcp = render_antigravity_mcp_dict(
             mcp_servers, project_scoped=True, diagnostics=diagnostics
         )
         desired[f"{plugin_root}/mcp_config.json"] = ("text", _json(agy_mcp))
-        desired[f"{plugin_root}/rules/AGENTS.md"] = ("text", _project_agents_bridge_md(root))
         adopt_paths.update(
             {
                 f"{plugin_root}/plugin.json",
                 f"{plugin_root}/mcp_config.json",
-                f"{plugin_root}/rules/AGENTS.md",
             }
         )
         for agent_path in agents:
@@ -1050,18 +984,6 @@ def sync_project_clients(
             rel = f".opencode/agents/{agent_path.name}"
             desired[rel] = ("text", convert_agent_to_opencode(agent_path))
             adopt_paths.add(rel)
-
-    if "codex" in selected_clients:
-        codex_tables = render_codex_mcp_tables(
-            mcp_servers, project_scoped=True, diagnostics=diagnostics
-        )
-        codex_doc = {"mcp_servers": codex_tables} if codex_tables else {}
-        codex_toml = dump_toml(
-            codex_doc,
-            header_comment="Managed by claude-kit clients sync; do not edit manually.",
-        )
-        desired[".codex/config.toml"] = ("text", codex_toml)
-        adopt_paths.add(".codex/config.toml")
 
     gi_patterns: list[str] = []
     if effective_gitignore:
@@ -1122,11 +1044,12 @@ def project_clients_status(root: Path) -> dict[str, Any]:
             state = json.loads(state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             state = {"error": "unreadable"}
-    clients = (
+    raw_clients = (
         state.get("clients", list(SUPPORTED_CLIENTS))
         if isinstance(state, dict) and isinstance(state.get("clients"), list)
         else list(SUPPORTED_CLIENTS)
     )
+    clients = [c for c in raw_clients if c in SUPPORTED_CLIENTS] or list(SUPPORTED_CLIENTS)
     profile = state.get("profile") if isinstance(state, dict) else None
     drift = sync_project_clients(
         root, clients=clients, profile_name=profile, force=True, check=True
@@ -1149,7 +1072,6 @@ def project_clients_status(root: Path) -> dict[str, Any]:
             ).is_file(),
             ".opencode/opencode.json": (root / ".opencode/opencode.json").is_file(),
             ".opencode/agents": (root / ".opencode/agents").is_dir(),
-            ".codex/config.toml": (root / ".codex/config.toml").is_file(),
         },
         "skill_diagnostics": drift["skill_diagnostics"],
         "diagnostics": drift["diagnostics"],
@@ -1233,7 +1155,6 @@ def _discover_user_skills(
     for rel_parent in (
         ".agents/skills",
         ".claude/skills",
-        ".codex/skills",
         ".config/opencode/skills",
         ".gemini/config/skills",
     ):
@@ -1296,7 +1217,7 @@ def sync_user_clients(
     dry_run: bool = False,
     check: bool = False,
 ) -> dict[str, Any]:
-    """Unify user-global rules, skills, and MCP across Claude Code, OpenCode, Codex, and agy."""
+    """Unify user-global rules, skills, and MCP across Claude Code, OpenCode, and agy."""
     resolved_home = (home or Path.home()).expanduser().resolve(strict=True)
     if not resolved_home.is_dir():
         raise KitError(f"Home directory does not exist: {resolved_home}")
@@ -1354,8 +1275,6 @@ def sync_user_clients(
     rule_targets: list[tuple[str, Path, bool]] = [
         (".agents/AGENTS.md", gen_agents_abs, False),
     ]
-    if "codex" in selected_clients:
-        rule_targets.append((".codex/AGENTS.md", gen_agents_abs, False))
     if "opencode" in selected_clients:
         rule_targets.append((".config/opencode/AGENTS.md", gen_agents_abs, False))
     if "agy" in selected_clients:
@@ -1389,8 +1308,6 @@ def sync_user_clients(
     skill_roots = [".agents/skills"]
     if "claude" in selected_clients:
         skill_roots.append(".claude/skills")
-    if "codex" in selected_clients:
-        skill_roots.append(".codex/skills")
     if "opencode" in selected_clients:
         skill_roots.append(".config/opencode/skills")
     if "agy" in selected_clients:
@@ -1465,37 +1382,8 @@ def sync_user_clients(
                     default_doc={"$schema": "https://opencode.ai/config.json", "mcp": {}},
                 ),
             )
-        if "codex" in selected_clients:
-            codex_rel = ".codex/config.toml"
-            codex_path = _checked_target(resolved_home, codex_rel)
-            existing_codex: dict[str, Any] = {}
-            if codex_path.is_file():
-                try:
-                    existing_codex = tomllib.loads(codex_path.read_text(encoding="utf-8"))
-                except (OSError, tomllib.TOMLDecodeError) as exc:
-                    raise KitError(f"Cannot parse {codex_path}: {exc}") from exc
-            mcp_tbl = existing_codex.get("mcp_servers")
-            if mcp_tbl is None:
-                mcp_tbl = {}
-            if not isinstance(mcp_tbl, dict):
-                raise KitError(f"{codex_path} mcp_servers must be a table")
-            for old_name in retired_mcp_names:
-                mcp_tbl.pop(old_name, None)
-            codex_rendered = render_codex_mcp_tables(
-                mcp_master, project_scoped=False, diagnostics=diagnostics
-            )
-            mcp_tbl.update(codex_rendered)
-            existing_codex["mcp_servers"] = mcp_tbl
-            desired[codex_rel] = (
-                "merge",
-                dump_toml(
-                    existing_codex,
-                    header_comment="Managed mcp_servers entries synced by claude-kit clients user-sync.",
-                ),
-            )
-
     # Note: we intentionally don't record merge-type user files as exclusive-owned in `managed`
-    # so subsequent edits by Claude/OpenCode/Codex/agy don't break ownership checks; we track
+    # so subsequent edits by Claude/OpenCode/agy don't break ownership checks; we track
     # `managed_mcp_servers` instead, while links/generated files ARE tracked in `managed`.
     backed_up: list[str] = []
     if not dry_run and not check:

@@ -760,7 +760,7 @@ manage_mcp = true
 kit_path = "third_party/claude_kit"
 roles = ["reviewer"]
 skills = ["rtl-design"]
-clients = ["claude", "opencode", "codex", "agy"]
+clients = ["claude", "opencode", "agy"]
 gitignore_generated = true
 gitignore_attached = true
 ''')
@@ -808,7 +808,7 @@ gitignore_attached = true
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "init kit"], cwd=self.root, check=True)
 
-        for rel in (".agents", ".opencode", ".codex", ".claude/skills", ".claude/agents"):
+        for rel in (".agents", ".opencode", ".claude/skills", ".claude/agents"):
             target = self.root / rel
             if target.exists() or target.is_symlink():
                 shutil.rmtree(target)
@@ -820,7 +820,7 @@ gitignore_attached = true
         attach_project(self.root, manifest=".claude/kit-attachment.toml")
         self.assertTrue((self.root / ".agents/plugins/kit/mcp_config.json").is_file())
         self.assertTrue((self.root / ".opencode/opencode.json").is_file())
-        self.assertTrue((self.root / ".codex/config.toml").is_file())
+        self.assertFalse((self.root / ".codex").exists())
         self.assertTrue((self.root / ".claude/skills/rtl-design/SKILL.md").is_file())
         st_after = subprocess.run(["git", "status", "--short"], cwd=self.root, text=True, capture_output=True, check=True)
         self.assertEqual(st_after.stdout.strip(), "")

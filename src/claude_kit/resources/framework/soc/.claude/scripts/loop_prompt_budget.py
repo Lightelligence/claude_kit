@@ -10,19 +10,20 @@ from pathlib import Path
 from framework_project import project_root, instruction_text
 
 ROOT = project_root()
+ROOT_ENTRY = "CLAUDE.md" if (ROOT / "CLAUDE.md").is_file() else "AGENTS.md"
 LOOP_POLICY = json.loads((ROOT / ".claude/loop_policy.json").read_text(encoding="utf-8"))
 MODE_BUDGETS = {
     mode: LOOP_POLICY["modes"][mode]["execution"]["instruction_budget_words"]
     for mode in ("dev", "merge", "signoff")
 }
 FILE_BUDGETS = {
-    "CLAUDE.md": 450,
+    ROOT_ENTRY: 450,
     ".claude/skills/vibe-soc-loop/SKILL.md": 300,
     ".claude/skills/soc-pipeline/SKILL.md": 260,
     ".claude/agents/soc-reviewer.md": 220,
 }
 DELIVERY_ROUTER_FILES = (
-    "CLAUDE.md",
+    ROOT_ENTRY,
     ".claude/skills/vibe-soc-loop/SKILL.md",
     ".claude/skills/soc-pipeline/SKILL.md",
     ".claude/rules/01_swarm_flow.md",
@@ -40,7 +41,7 @@ BUNDLES = {
         "budget":
         MODE_BUDGETS["dev"],
         "files": (
-            "CLAUDE.md",
+            ROOT_ENTRY,
             ".claude/skills/vibe-soc-loop/SKILL.md",
             ".claude/agents/soc-rtl-designer.md",
             ".claude/rules/10_rtl_change_gate.md",

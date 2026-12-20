@@ -3,10 +3,10 @@
 schema_version = 1
 
 # Clients managed by `claude-kit clients user-sync`.
-clients = ["claude", "opencode", "codex", "agy"]
+clients = ["claude", "opencode", "agy"]
 
 # Reusable kit catalog skill IDs to expose globally (in addition to any personal
-# skills already in ~/.claude/skills, ~/.codex/skills, or ~/.agents/skills).
+# skills already in ~/.claude/skills, ~/.config/opencode/skills, ~/.gemini/config/skills, or ~/.agents/skills).
 global_skills = []
 
 # Additional directories whose immediate subdirectories contain SKILL.md files.

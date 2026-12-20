@@ -36,7 +36,7 @@ The kit is deliberately project-neutral. It does not contain consumer-project RT
 
 For shared native SoC agents, rules, generators and MCP helpers, see
 [the SoC framework](docs/shared-framework.md).
-For unified multi-client management across Claude Code, OpenCode, Codex, and Antigravity (`agy`), see
+For unified multi-client management across Claude Code, OpenCode, and Antigravity (`agy`), see
 [multi-client unification](docs/multi-client.md).
 
 ## Status

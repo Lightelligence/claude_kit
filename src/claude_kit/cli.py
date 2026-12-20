@@ -153,8 +153,8 @@ def build_parser() -> argparse.ArgumentParser:
     bootstrap.add_argument("--framework", choices=("soc",), help="Optional shared framework (e.g. soc)")
     bootstrap.add_argument(
         "--clients",
-        default="claude,opencode,codex,agy",
-        help="Comma-separated clients (default: claude,opencode,codex,agy)",
+        default="claude,opencode,agy",
+        help="Comma-separated clients (default: claude,opencode,agy)",
     )
     bootstrap.add_argument("--skills", help="Comma-separated skill IDs, 'all', or 'none'")
     bootstrap.add_argument("--roles", help="Comma-separated role IDs, 'all', or 'none'")
@@ -347,17 +347,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     clients = subparsers.add_parser(
         "clients",
-        help="Unify Claude Code, OpenCode, Codex, and Antigravity (agy) configurations",
+        help="Unify Claude Code, OpenCode, and Antigravity (agy) configurations",
     )
     clients_commands = clients.add_subparsers(dest="clients_command", required=True)
     clients_sync = clients_commands.add_parser(
         "sync",
-        help="Project .claude/ and .mcp.json into OpenCode, Codex, and Antigravity",
+        help="Project .claude/ and .mcp.json into OpenCode and Antigravity",
     )
     clients_sync.add_argument("--project-root", help="Project root")
     clients_sync.add_argument(
         "--clients",
-        help="Comma-separated clients (claude,opencode,codex,agy); default all",
+        help="Comma-separated clients (claude,opencode,agy); default manifest or all",
     )
     clients_sync.add_argument("--profile", help="Optional tool profile name from .claude/tool-profiles.json")
     clients_sync.add_argument("--force", action="store_true", help="Adopt existing unmanaged client configs")
@@ -389,12 +389,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     clients_user = clients_commands.add_parser(
         "user-sync",
-        help="Unify user-global rules, skills, and MCP across all four clients",
+        help="Unify user-global rules, skills, and MCP across all three clients",
     )
     clients_user.add_argument("--home", type=Path, help="Override home directory (defaults to ~)")
     clients_user.add_argument(
         "--clients",
-        help="Comma-separated clients (claude,opencode,codex,agy); default from user.toml or all",
+        help="Comma-separated clients (claude,opencode,agy); default from user.toml or all",
     )
     clients_user.add_argument("--adopt", action="store_true", help="Back up and adopt existing unmanaged ~/.claude/CLAUDE.md")
     user_mode = clients_user.add_mutually_exclusive_group()

@@ -1,30 +1,31 @@
-# Multi-Client Unification (`claude`, `opencode`, `codex`, `agy`)
+# Multi-Client Unification (`claude`, `opencode`, `agy`)
 
-`claude_kit` acts as the single source of truth for **Claude Code**, **OpenCode**, **Codex**, and **Antigravity CLI (`agy`)** at both the project and user-global levels.
+`claude_kit` acts as the single source of truth for **Claude Code**, **OpenCode**, and **Antigravity CLI (`agy`)** at both the project and user-global levels.
 
 ## 1. Project-Level Sync (`claude-kit clients sync`)
 
-From any project that uses `.claude/`, `.mcp.json`, and `CLAUDE.md` as its canonical source:
+From any project that uses `.claude/`, `.mcp.json`, and `AGENTS.md` / `CLAUDE.md` as its canonical source:
 
 ```bash
 python3 third_party/claude_kit/bin/claude-kit clients sync \
   --project-root . \
-  --clients claude,opencode,codex,agy
+  --clients claude,opencode,agy
 ```
+
+When `--clients` is omitted, `clients sync` uses `clients` from `.claude/kit-attachment.toml` when present, or defaults to `claude,opencode,agy`.
 
 What gets projected:
 
-- **Shared Rules**: `AGENTS.md` (created as a concise bridge if absent; existing project-owned `AGENTS.md` is preserved untouched).
-- **Shared Skills**: `.agents/skills/<name>` symlinked to `../../.claude/skills/<name>` (for OpenCode, Codex, and Antigravity).
-- **Antigravity (`agy`)**: workspace plugin at `.agents/plugins/kit/` containing `plugin.json`, `mcp_config.json` (sanitizing `:` to `-` in server names and excluding legacy SSE servers with a diagnostic), `rules/AGENTS.md`, and converted `agents/*.md`.
+- **Shared Rules**: `AGENTS.md` (created as a concise bridge if absent; existing project-owned `AGENTS.md` is preserved untouched and loaded directly by OpenCode and Antigravity).
+- **Shared Skills**: `.agents/skills/<name>` symlinked to `../../.claude/skills/<name>` (for OpenCode and Antigravity), skipping skills explicitly marked `"off"` in `.claude/settings.json` `skillOverrides`.
+- **Antigravity (`agy`)**: workspace plugin at `.agents/plugins/kit/` containing `plugin.json`, `mcp_config.json` (sanitizing `:` to `-` in server names and excluding legacy SSE servers with a diagnostic), and converted `agents/*.md` (mapping Claude `mcp__*` tools to `call_mcp_tool` and `Skill` to `read_file`).
 - **OpenCode**: `.opencode/opencode.json` (`mcp` block generated with `:` sanitized to `-`, preserving existing top-level keys like `provider`/`model`; pass `--force` once to adopt an existing unmanaged `.opencode/opencode.json`) and `.opencode/agents/*.md`.
-- **Codex**: `.codex/config.toml` (`[mcp_servers.<key>]` entries with `enabled = true|false`).
 
-All project-relative stdio MCP scripts are automatically wrapped in a portable `git rev-parse --show-toplevel` launcher so they work regardless of client working directory.
+All project-relative stdio MCP scripts are automatically wrapped in a portable `git rev-parse --show-toplevel` launcher with `PROJ_DIR` exported so they work regardless of client working directory.
 
 ### Manifest Integration (`.claude/kit-attachment.toml`)
 
-Add `clients = ["claude", "opencode", "codex", "agy"]` to `.claude/kit-attachment.toml` so `claude-kit attach --manifest .claude/kit-attachment.toml` automatically keeps all selected clients synchronized.
+Add `clients = ["claude", "opencode", "agy"]` to `.claude/kit-attachment.toml` so `claude-kit attach --manifest .claude/kit-attachment.toml` automatically keeps all selected clients synchronized.
 
 ### Drift Check & Status
 
@@ -46,9 +47,9 @@ Optional overrides live under `~/.config/claude-kit/`:
 
 - `user.toml`: see `src/claude_kit/resources/user/user.toml.example` (`clients`, `global_skills`, `extra_skill_dirs`, `adopt_existing_claude_md`).
 - `AGENTS.local.md`: appended to the kit's default `AGENTS.md`.
-- `mcp-master.json`: user-global MCP server definitions merged into `~/.claude.json`, `~/.config/opencode/opencode.json`, `~/.codex/config.toml`, and `~/.gemini/config/mcp_config.json`.
+- `mcp-master.json`: user-global MCP server definitions merged into `~/.claude.json`, `~/.config/opencode/opencode.json`, and `~/.gemini/config/mcp_config.json`.
 
-Existing unmanaged `~/.claude/CLAUDE.md` is preserved by default unless `--adopt` is passed (which creates a timestamped backup first). Existing personal skills under `~/.claude/skills/`, `~/.codex/skills/`, or `~/.agents/skills/` are automatically cross-linked to the other clients without overwriting real directories.
+Existing unmanaged `~/.claude/CLAUDE.md` is preserved by default unless `--adopt` is passed (which creates a timestamped backup first). Existing personal skills under `~/.claude/skills/`, `~/.config/opencode/skills/`, `~/.gemini/config/skills/`, or `~/.agents/skills/` are automatically cross-linked to the other clients without overwriting real directories.
 
 ## 3. Minimal Project Footprint (`claude-kit bootstrap` & Managed `.gitignore`)
 
@@ -67,7 +68,7 @@ Pass `--kit-path third_party/claude_kit` if the repository vendors `claude_kit` 
 
 ### Fresh-Checkout Materialization
 
-On a clean clone of any bootstrapped repository, restore all attached resources and all four client projections (`.agents/`, `.opencode/`, `.codex/`, `.claude/skills/`, `.claude/agents/`) without leaving untracked Git files:
+On a clean clone of any bootstrapped repository, restore all attached resources and all three client projections (`.agents/`, `.opencode/`, `.claude/skills/`, `.claude/agents/`) without leaving untracked Git files:
 
 ```bash
 claude-kit attach --manifest .claude/kit-attachment.toml
@@ -75,5 +76,5 @@ claude-kit attach --manifest .claude/kit-attachment.toml
 
 ### Manifest Keys
 
-- `gitignore_generated = true`: maintains the `# >>> claude-kit generated (managed; do not edit) >>>` block in `.gitignore` for `clients sync` outputs (`/.agents/`, `/.opencode/agents/`, `/.codex/config.toml`, state files, plus generated `/AGENTS.md` and `/.opencode/opencode.json` when no custom keys exist).
+- `gitignore_generated = true`: maintains the `# >>> claude-kit generated (managed; do not edit) >>>` block in `.gitignore` for `clients sync` outputs (`/.agents/`, `/.opencode/agents/`, state files, plus generated `/AGENTS.md` and `/.opencode/opencode.json` when no custom keys exist).
 - `gitignore_attached = true`: also adds compact ignore patterns for attached kit links/wrappers (for example `/.claude/skills/` and `/.claude/agents/`) while preserving explicit path accuracy if a directory mixes project-owned files.

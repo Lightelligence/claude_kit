@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
@@ -11,13 +11,13 @@ from claude_kit.cli import main as cli_main
 from claude_kit.clients import (
     convert_agent_to_antigravity,
     convert_agent_to_opencode,
+    normalize_clients,
     parse_yaml_frontmatter,
     project_clients_status,
     GITIGNORE_END_MARKER,
     GITIGNORE_START_MARKER,
     render_antigravity_mcp_dict,
     render_managed_gitignore,
-    render_codex_mcp_tables,
     render_opencode_mcp_dict,
     sync_project_clients,
     sync_user_clients,
@@ -79,6 +79,7 @@ class ClientConversionTests(unittest.TestCase):
         self.assertEqual(agy["drawio"]["url"], "https://mcp.draw.io/mcp")
         self.assertEqual(agy["xverif"]["env"], {"XVERIF_MCP_BACKEND": "fsdb"})
         self.assertNotIn("type", agy["atlassian-dc"])
+        self.assertIn('export PROJ_DIR="$repo_root";', agy["silicon-crew-crg-gen"]["args"][1])
 
         oc = render_opencode_mcp_dict(servers, project_scoped=True)
         self.assertIn("silicon-crew-crg-gen", oc)
@@ -88,11 +89,9 @@ class ClientConversionTests(unittest.TestCase):
         self.assertEqual(oc["drawio"]["type"], "remote")
         self.assertEqual(oc["xverif"]["environment"], {"XVERIF_MCP_BACKEND": "fsdb"})
 
-        codex = render_codex_mcp_tables(servers, project_scoped=True)
-        self.assertIn("silicon-crew:crg-gen", codex)
-        self.assertFalse(codex["silicon-crew:crg-gen"]["enabled"])
-        self.assertTrue(codex["atlassian-dc"]["enabled"])
-        self.assertEqual(codex["drawio"]["http_headers"], {"Authorization": "Bearer ${DRAWIO_TOKEN}"})
+        self.assertEqual(normalize_clients(None), ["claude", "opencode", "agy"])
+        with self.assertRaisesRegex(KitError, "Unsupported client"):
+            normalize_clients("codex")
 
     def test_opencode_and_antigravity_name_collision_raises(self):
         servers = {
@@ -118,9 +117,12 @@ class ClientConversionTests(unittest.TestCase):
                 "tools:\n"
                 "  - Read\n"
                 "  - mcp__soc-lsp__*\n"
+                "  - mcp__claude-kit__*\n"
+                "  - Skill\n"
                 "  - Bash\n"
                 "  - Glob\n"
                 "  - Grep\n"
+                "  - UnknownCustomTool\n"
                 "---\n\n"
                 "# SoC Reviewer\n\nAudit carefully.\n",
                 encoding="utf-8",
@@ -131,10 +133,13 @@ class ClientConversionTests(unittest.TestCase):
             self.assertEqual(meta["name"], "soc-reviewer")
             self.assertEqual(meta["subagent"], "true")
             self.assertEqual(meta["mainAgent"], "false")
-            self.assertEqual(meta["tools"], ["read_file", "run_command", "manage_task"])
+            self.assertEqual(meta["tools"], ["read_file", "call_mcp_tool", "run_command", "manage_task"])
             self.assertNotIn("model", meta)
             self.assertNotIn("color", meta)
-            self.assertIn("mcp__soc-lsp__*", diag[0])
+            self.assertEqual(len(diag), 1)
+            self.assertIn("UnknownCustomTool", diag[0])
+            self.assertNotIn("mcp__", diag[0])
+            self.assertNotIn("Skill", diag[0])
             self.assertIn("# SoC Reviewer", body)
 
             oc_text = convert_agent_to_opencode(agent_file)
@@ -153,6 +158,11 @@ class ProjectClientsSyncTests(unittest.TestCase):
         (self.root / ".claude/skills/my-skill").mkdir(parents=True)
         (self.root / ".claude/skills/my-skill/SKILL.md").write_text(
             "---\nname: my-skill\ndescription: Test skill\n---\n\nDo work.\n",
+            encoding="utf-8",
+        )
+        (self.root / ".claude/skills/disabled-skill").mkdir(parents=True)
+        (self.root / ".claude/skills/disabled-skill/SKILL.md").write_text(
+            "---\nname: disabled-skill\ndescription: Off skill\n---\n\nHidden.\n",
             encoding="utf-8",
         )
         (self.root / ".claude/agents").mkdir(parents=True)
@@ -176,7 +186,12 @@ class ProjectClientsSyncTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.root / ".claude/settings.json").write_text(
-            json.dumps({"disabledMcpjsonServers": ["silicon-crew:yml2reg"]}),
+            json.dumps(
+                {
+                    "disabledMcpjsonServers": ["silicon-crew:yml2reg"],
+                    "skillOverrides": {"disabled-skill": "off"},
+                }
+            ),
             encoding="utf-8",
         )
         (self.root / "CLAUDE.md").write_text("# Project\n", encoding="utf-8")
@@ -195,8 +210,9 @@ class ProjectClientsSyncTests(unittest.TestCase):
 
         plugin_dir = self.root / ".agents/plugins/kit"
         self.assertTrue((plugin_dir / "plugin.json").is_file())
-        self.assertTrue((plugin_dir / "rules/AGENTS.md").is_file())
+        self.assertFalse((plugin_dir / "rules/AGENTS.md").exists())
         self.assertTrue((plugin_dir / "agents/soc-test.md").is_file())
+        self.assertFalse((self.root / ".agents/skills/disabled-skill").exists())
         agy_mcp = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
         self.assertTrue(agy_mcp["mcpServers"]["silicon-crew-yml2reg"]["disabled"])
         self.assertNotIn("disabled", agy_mcp["mcpServers"]["claude-kit"])
@@ -205,10 +221,7 @@ class ProjectClientsSyncTests(unittest.TestCase):
         self.assertTrue(oc["mcp"]["claude-kit"]["enabled"])
         self.assertFalse(oc["mcp"]["silicon-crew-yml2reg"]["enabled"])
         self.assertTrue((self.root / ".opencode/agents/soc-test.md").is_file())
-
-        codex = tomllib.loads((self.root / ".codex/config.toml").read_text(encoding="utf-8"))
-        self.assertTrue(codex["mcp_servers"]["claude-kit"]["enabled"])
-        self.assertFalse(codex["mcp_servers"]["silicon-crew:yml2reg"]["enabled"])
+        self.assertFalse((self.root / ".codex").exists())
 
         # Check passes with exit 0
         self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 0)
@@ -216,7 +229,7 @@ class ProjectClientsSyncTests(unittest.TestCase):
         self.assertEqual(status["sync_status"], "passed")
 
         # Drift detection
-        (self.root / ".codex/config.toml").write_text("# drifted\n", encoding="utf-8")
+        (plugin_dir / "plugin.json").write_text("{\"drifted\": true}\n", encoding="utf-8")
         self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 2)
         with self.assertRaisesRegex(KitError, "--force"):
             sync_project_clients(self.root)
@@ -279,7 +292,7 @@ class ProjectClientsSyncTests(unittest.TestCase):
         manifest.write_text(
             'schema_version = 1\nmanage_profile = false\nmanage_mcp = false\n'
             'roles = ["reviewer"]\nskills = ["rtl-design"]\n'
-            'clients = ["claude", "opencode", "codex", "agy"]\n',
+            'clients = ["claude", "opencode", "agy"]\n',
             encoding="utf-8",
         )
         res = attach_project(self.root, manifest=manifest)
@@ -324,7 +337,7 @@ class ProjectClientsSyncTests(unittest.TestCase):
         gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("/.agents/", gi_text)
         self.assertIn("/.opencode/agents/", gi_text)
-        self.assertIn("/.codex/config.toml", gi_text)
+        self.assertNotIn("/.codex/config.toml", gi_text)
         self.assertNotIn("/AGENTS.md", gi_text)
         self.assertNotIn("/.opencode/opencode.json", gi_text)
         self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 0)
@@ -343,26 +356,46 @@ class ProjectClientsSyncTests(unittest.TestCase):
         self.assertIn("/AGENTS.md", gi_text)
         self.assertIn("/.opencode/opencode.json", gi_text)
         self.assertIn("/.agents/", gi_text)
-        self.assertIn("/.codex/config.toml", gi_text)
+        self.assertNotIn("/.codex/config.toml", gi_text)
         # Idempotent re-sync succeeds
         self.assertEqual(cli_main(["clients", "sync", "--project-root", str(self.root), "--check"]), 0)
         res2 = sync_project_clients(self.root)
         self.assertEqual(res2["changed"], [])
 
-    def test_agents_md_only_project_bridge_references_agents_md(self):
+    def test_agents_md_only_project_preserves_root_without_duplicate_plugin_rule(self):
         (self.root / "CLAUDE.md").unlink()
         (self.root / "AGENTS.md").write_text("# Consolidated AGENTS\n", encoding="utf-8")
         (self.root / ".claude/CLAUDE.md").write_text("# Contract\n", encoding="utf-8")
         res = sync_project_clients(self.root)
         self.assertEqual(res["preserved_existing"], ["AGENTS.md"])
-        bridge = (self.root / ".agents/plugins/kit/rules/AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("`AGENTS.md` and `.claude/CLAUDE.md`", bridge)
-        self.assertNotIn("- Read `CLAUDE.md`", bridge)
+        self.assertFalse((self.root / ".agents/plugins/kit/rules").exists())
+
+    def test_legacy_codex_and_plugin_rule_retire_cleanly(self):
+        (self.root / ".codex").mkdir(parents=True)
+        codex_cfg = self.root / ".codex/config.toml"
+        codex_cfg.write_text("# legacy\n", encoding="utf-8")
+        legacy_rule = self.root / ".agents/plugins/kit/rules/AGENTS.md"
+        legacy_rule.parent.mkdir(parents=True)
+        legacy_rule.write_text("# legacy rule\n", encoding="utf-8")
+        state = {
+            "schema_version": 1,
+            "clients": ["claude", "opencode", "codex", "agy"],
+            "managed": {
+                ".codex/config.toml": "sha256:" + hashlib.sha256(codex_cfg.read_bytes()).hexdigest(),
+                ".agents/plugins/kit/rules/AGENTS.md": "sha256:" + hashlib.sha256(legacy_rule.read_bytes()).hexdigest(),
+            },
+        }
+        (self.root / ".claude/clients-state.json").write_text(json.dumps(state), encoding="utf-8")
+        res = sync_project_clients(self.root)
+        self.assertIn(".codex/config.toml", res["retired"])
+        self.assertIn(".agents/plugins/kit/rules/AGENTS.md", res["retired"])
+        self.assertFalse((self.root / ".codex").exists())
+        self.assertFalse((self.root / ".agents/plugins/kit/rules").exists())
 
     def test_retired_plugin_dir_is_pruned_when_agy_client_removed(self):
-        sync_project_clients(self.root, clients=["claude", "opencode", "codex", "agy"])
+        sync_project_clients(self.root, clients=["claude", "opencode", "agy"])
         self.assertTrue((self.root / ".agents/plugins/kit/plugin.json").is_file())
-        res = sync_project_clients(self.root, clients=["claude", "opencode", "codex"])
+        res = sync_project_clients(self.root, clients=["claude", "opencode"])
         self.assertIn(".agents/plugins/kit/plugin.json", res["retired"])
         self.assertFalse((self.root / ".agents/plugins/kit").exists())
 
@@ -383,12 +416,12 @@ class UserClientsSyncTests(unittest.TestCase):
             json.dumps({"numStartups": 12, "mcpServers": {"keep-me": {"command": "echo"}}}),
             encoding="utf-8",
         )
-        (self.home / ".codex/skills/x-npi").mkdir(parents=True)
-        (self.home / ".codex/skills/x-npi/SKILL.md").write_text(
-            "---\nname: x-npi\ndescription: Codex skill\n---\n",
+        (self.home / ".config/opencode/skills/x-npi").mkdir(parents=True)
+        (self.home / ".config/opencode/skills/x-npi/SKILL.md").write_text(
+            "---\nname: x-npi\ndescription: OpenCode skill\n---\n",
             encoding="utf-8",
         )
-        (self.home / ".config/opencode").mkdir(parents=True)
+        (self.home / ".config/opencode").mkdir(parents=True, exist_ok=True)
         (self.home / ".config/opencode/opencode.json").write_text(
             json.dumps({"$schema": "https://opencode.ai/config.json", "provider": {"litellm": {}}}),
             encoding="utf-8",
@@ -419,18 +452,17 @@ class UserClientsSyncTests(unittest.TestCase):
             "# My existing CLAUDE.md\n",
         )
         self.assertIn("Always check git status", (self.home / ".agents/AGENTS.md").read_text(encoding="utf-8"))
-        self.assertTrue((self.home / ".codex/AGENTS.md").is_symlink())
+        self.assertFalse((self.home / ".codex").exists())
         self.assertTrue((self.home / ".config/opencode/AGENTS.md").is_symlink())
         self.assertTrue((self.home / ".gemini/GEMINI.md").is_symlink())
         agy_rule = (self.home / ".gemini/config/rules/claude-kit-global.md").read_text(encoding="utf-8")
         self.assertTrue(agy_rule.startswith("---\ntrigger: always_on\n---"))
 
-        # Personal skills cross-linked across all 4 clients without overwriting originals
+        # Personal skills cross-linked across all 3 clients without overwriting originals
         for skill in ("darwin-skill", "x-npi"):
             for target in (
                 ".agents/skills",
                 ".claude/skills",
-                ".codex/skills",
                 ".config/opencode/skills",
                 ".gemini/config/skills",
             ):
@@ -449,9 +481,6 @@ class UserClientsSyncTests(unittest.TestCase):
         oc = json.loads((self.home / ".config/opencode/opencode.json").read_text(encoding="utf-8"))
         self.assertEqual(oc["provider"], {"litellm": {}})
         self.assertIn("context7", oc["mcp"])
-
-        codex = tomllib.loads((self.home / ".codex/config.toml").read_text(encoding="utf-8"))
-        self.assertIn("context7", codex["mcp_servers"])
 
         # --check passes
         self.assertEqual(cli_main(["clients", "user-sync", "--home", str(self.home), "--check"]), 0)
