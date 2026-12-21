@@ -1,3 +1,10 @@
+---
+paths:
+  - "**/pipeline_state.json"
+  - ".claude/plans/delivery/**"
+  - "docs/reviews/**"
+---
+
 # Loop exceptions and escalation
 
 Do not use line count or the words "bug" and "feature" to choose a flow. Run

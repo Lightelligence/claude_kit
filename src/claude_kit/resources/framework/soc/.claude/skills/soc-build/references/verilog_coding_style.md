@@ -1,15 +1,10 @@
 # Moved
 
-The project Verilog coding standard is now a **rule**:
-
-```text
-.claude/rules/04_verilog_coding_style.md
-```
-
-Agent short contract (auto-loaded on RTL work):
+The project Verilog coding standard is a **rule**:
 
 ```text
 .claude/rules/04_coding_style.md
 ```
 
-Update bookmarks and skill text to the rules path. Do not edit a copy here.
+Some projects add a detailed `04_verilog_coding_style.md` next to it. Read
+whichever exists in the target project. Do not edit a copy here.

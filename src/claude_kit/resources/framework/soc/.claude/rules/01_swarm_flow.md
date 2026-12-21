@@ -1,3 +1,10 @@
+---
+paths:
+  - "**/pipeline_state.json"
+  - ".claude/plans/delivery/**"
+  - "docs/reviews/**"
+---
+
 # Staged SoC delivery flow
 
 Daily work has one `dev` owner. `merge` and `signoff` dispatch only stale stages

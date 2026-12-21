@@ -8,22 +8,82 @@ default:
 variables:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTHONDONTWRITEBYTECODE: "1"
+  GIT_CLEAN_FLAGS: "-ffdx -e .nfs*"
 
 test:
   stage: test
-  image: python:${PYTHON_VERSION}-slim
-  parallel:
-    matrix:
-      - PYTHON_VERSION: ["3.11", "3.12", "3.13"]
+  image: python:3.11-slim
   script:
-    - python --version
-    - python -m pip install "setuptools>=68" wheel
-    - python -m pip install --no-cache-dir --no-deps --editable .
-    - python -m compileall -q src bin
-    - python -m unittest discover -s tests -v
-    - claude-kit version
-    - claude-kit list roles --json
-    - claude-kit list packs --json
-    - claude-kit list skills --json
-    - claude-kit list workflows --json
-    - claude-kit plan --project-root tests/fixtures/minimal_project --task "debug APB timeout" --json
+    - |
+      set -euo pipefail
+      check_py() {
+        local cand="$1"
+        local check_pkg="$2"
+        [ -n "$cand" ] || return 1
+        command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ] || return 1
+        if [ "$check_pkg" = "1" ]; then
+          "$cand" -c 'import sys, setuptools, wheel.bdist_wheel; ver = tuple(int(p) for p in setuptools.__version__.split(".")[:2]); raise SystemExit(0 if sys.version_info >= (3, 11) and ver >= (68, 0) else 1)' 2>/dev/null
+        else
+          "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null
+        fi
+      }
+      pick_python() {
+        local pass
+        for pass in 1 0; do
+          for cand in "${CLAUDE_KIT_PYTHON:-}" /global/tools/freeware/anaconda3/2024.02/bin/python3 /global/tools/freeware/anaconda3/2023.09/bin/python3 python3.13 python3.12 python3.11 python3; do
+            if check_py "$cand" "$pass"; then
+              command -v "$cand" 2>/dev/null || printf '%s\n' "$cand"
+              return 0
+            fi
+          done
+          if [ -r /etc/profile.d/modules.sh ]; then
+            set +u
+            source /etc/profile.d/modules.sh
+            module load anaconda3/2024.02 >/dev/null 2>&1 || module load anaconda3 >/dev/null 2>&1 || true
+            set -u
+            if check_py python3 "$pass"; then
+              command -v python3
+              return 0
+            fi
+          fi
+        done
+        return 1
+      }
+      PY_BIN="$(pick_python)" || { echo "No Python >=3.11 runtime found" >&2; exit 1; }
+      echo "Using Python: $PY_BIN ($("$PY_BIN" --version))"
+      VENV_DIR="$(mktemp -d "${TMPDIR:-/tmp}/claude-kit-ci-XXXXXX")"
+      trap 'rm -rf "$VENV_DIR"' EXIT
+      VENV_FLAGS="--system-site-packages"
+      if "$PY_BIN" -m pip --version >/dev/null 2>&1; then
+        VENV_FLAGS="--system-site-packages --without-pip"
+      fi
+      echo "[CI] creating venv ($VENV_FLAGS)"
+      "$PY_BIN" -m venv $VENV_FLAGS "$VENV_DIR"
+      export PATH="$VENV_DIR/bin:$PATH"
+      python --version
+      if python -c 'import setuptools, wheel.bdist_wheel; ver = tuple(int(p) for p in setuptools.__version__.split(".")[:2]); raise SystemExit(0 if ver >= (68, 0) else 1)' 2>/dev/null; then
+        echo "[CI] installing editable package offline"
+        python -m pip install --no-cache-dir --no-deps --no-build-isolation --editable .
+      else
+        echo "[CI] installing setuptools>=68 and wheel"
+        if python -m pip install --retries 1 --timeout 10 "setuptools>=68" wheel; then
+          python -m pip install --no-cache-dir --no-deps --no-build-isolation --editable .
+        else
+          echo "[CI] offline fallback without setuptools: using PYTHONPATH=$PWD/src"
+          export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
+          export PATH="$PWD/bin:$PATH"
+        fi
+      fi
+      find src/claude_kit/resources -type d -name '__pycache__' -exec rm -rf {} + || true
+      echo "[CI] compileall"
+      python -m compileall -q -x '/resources/' src bin
+      echo "[CI] unittest"
+      python -m unittest discover -s tests -v
+      echo "[CI] cli smoke"
+      claude-kit version
+      claude-kit list roles --json
+      claude-kit list packs --json
+      claude-kit list skills --json
+      claude-kit list workflows --json
+      claude-kit plan --project-root tests/fixtures/minimal_project --task "debug APB timeout" --json
+      claude-kit clients status --project-root tests/fixtures/minimal_project

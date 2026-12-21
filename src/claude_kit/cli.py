@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -139,8 +140,36 @@ def build_parser() -> argparse.ArgumentParser:
     attach = subparsers.add_parser("attach", help="Link shared kit resources without overwriting project configuration")
     attach.add_argument("--project-root", help="Project root")
     attach.add_argument("--manifest", help="Optional attachment manifest path relative to the project root")
+    attach.add_argument("--force-clients", action="store_true", help="Adopt existing unmanaged client configs during manifest client sync")
     attach.add_argument("--dry-run", action="store_true", help="Check conflicts and report planned changes without writing")
     attach.set_defaults(handler=handle_attach)
+
+    bootstrap = subparsers.add_parser(
+        "bootstrap",
+        help="Onboard a project with a minimal declarative manifest and auto-ignored client files",
+    )
+    bootstrap.add_argument("--project-root", help="Project root (defaults to PROJ_DIR or current working directory)")
+    bootstrap.add_argument("--kit-path", help="Optional vendored submodule path (omit for shared install)")
+    bootstrap.add_argument("--framework", choices=("soc",), help="Optional shared framework (e.g. soc)")
+    bootstrap.add_argument(
+        "--framework-bundles",
+        help="Optional comma-separated framework bundles (e.g. core,bazel,xwiki)",
+    )
+    bootstrap.add_argument(
+        "--clients",
+        default="claude,opencode,agy",
+        help="Comma-separated clients (default: claude,opencode,agy)",
+    )
+    bootstrap.add_argument("--skills", help="Comma-separated skill IDs, 'all', or 'none'")
+    bootstrap.add_argument("--roles", help="Comma-separated role IDs, 'all', or 'none'")
+    bootstrap.add_argument(
+        "--no-gitignore",
+        action="store_true",
+        help="Do not add managed generated/attached ignore patterns to .gitignore",
+    )
+    bootstrap.add_argument("--force", action="store_true", help="Overwrite existing manifest or unmanaged client configs")
+    bootstrap.add_argument("--dry-run", action="store_true", help="Preview changes without writing files")
+    bootstrap.set_defaults(handler=handle_bootstrap)
 
     modulefile = subparsers.add_parser("modulefile", help="Print a Tcl modulefile for an installed kit release")
     modulefile.add_argument("--kit-root", type=Path, required=True, help="Installed source release containing bin/claude-kit")
@@ -320,6 +349,63 @@ def build_parser() -> argparse.ArgumentParser:
     dv_report.add_argument("--format", choices=("json", "markdown"), default="json")
     dv_report.set_defaults(handler=handle_dv)
 
+    clients = subparsers.add_parser(
+        "clients",
+        help="Unify Claude Code, OpenCode, and Antigravity (agy) configurations",
+    )
+    clients_commands = clients.add_subparsers(dest="clients_command", required=True)
+    clients_sync = clients_commands.add_parser(
+        "sync",
+        help="Project .claude/ and .mcp.json into OpenCode and Antigravity",
+    )
+    clients_sync.add_argument("--project-root", help="Project root")
+    clients_sync.add_argument(
+        "--clients",
+        help="Comma-separated clients (claude,opencode,agy); default manifest or all",
+    )
+    clients_sync.add_argument("--profile", help="Optional tool profile name from .claude/tool-profiles.json")
+    clients_sync.add_argument("--force", action="store_true", help="Adopt existing unmanaged client configs")
+    clients_mode = clients_sync.add_mutually_exclusive_group()
+    clients_mode.add_argument("--dry-run", action="store_true", help="Report planned changes without writing")
+    clients_mode.add_argument("--check", action="store_true", help="Exit 2 if projected files are out of sync")
+    gi_mode = clients_sync.add_mutually_exclusive_group()
+    gi_mode.add_argument(
+        "--gitignore",
+        dest="gitignore",
+        action="store_true",
+        default=None,
+        help="Manage generated client ignore rules in .gitignore",
+    )
+    gi_mode.add_argument(
+        "--no-gitignore",
+        dest="gitignore",
+        action="store_false",
+        help="Stop managing .gitignore rules",
+    )
+    clients_sync.set_defaults(handler=handle_clients)
+
+    clients_status = clients_commands.add_parser(
+        "status",
+        help="Inspect multi-client integration status for a project",
+    )
+    clients_status.add_argument("--project-root", help="Project root")
+    clients_status.set_defaults(handler=handle_clients)
+
+    clients_user = clients_commands.add_parser(
+        "user-sync",
+        help="Unify user-global rules, skills, and MCP across all three clients",
+    )
+    clients_user.add_argument("--home", type=Path, help="Override home directory (defaults to ~)")
+    clients_user.add_argument(
+        "--clients",
+        help="Comma-separated clients (claude,opencode,agy); default from user.toml or all",
+    )
+    clients_user.add_argument("--adopt", action="store_true", help="Back up and adopt existing unmanaged ~/.claude/CLAUDE.md")
+    user_mode = clients_user.add_mutually_exclusive_group()
+    user_mode.add_argument("--dry-run", action="store_true", help="Report planned changes without writing")
+    user_mode.add_argument("--check", action="store_true", help="Exit 2 if user configs are out of sync")
+    clients_user.set_defaults(handler=handle_clients)
+
     return parser
 
 
@@ -373,7 +459,34 @@ def handle_attach(args: argparse.Namespace) -> int:
 
     _json_print(
         attach_project(
-            _root(args.project_root), dry_run=args.dry_run, manifest=args.manifest
+            _root(args.project_root),
+            dry_run=args.dry_run,
+            manifest=args.manifest,
+            force_clients=args.force_clients,
+        )
+    )
+    return 0
+
+
+def handle_bootstrap(args: argparse.Namespace) -> int:
+    from .deployment import bootstrap_project
+
+    if args.project_root is not None or os.environ.get("PROJ_DIR") is not None:
+        root = _root(args.project_root)
+    else:
+        root = Path.cwd().resolve(strict=True)
+    _json_print(
+        bootstrap_project(
+            root,
+            kit_path=args.kit_path,
+            framework=args.framework,
+            framework_bundles=args.framework_bundles,
+            clients=args.clients,
+            skills=args.skills,
+            roles=args.roles,
+            gitignore=not args.no_gitignore,
+            force=args.force,
+            dry_run=args.dry_run,
         )
     )
     return 0
@@ -700,6 +813,38 @@ def handle_memory(args: argparse.Namespace) -> dict:
         return memory.read_state(root, args.task)
     data = sys.stdin.buffer.read(memory.MAX_STATE_BYTES + 1) if args.input == '-' else memory.read_input(root, args.input)
     return memory.checkpoint(root, args.task, data, args.expected_sha256)
+
+
+def handle_clients(args: argparse.Namespace) -> int:
+    from .clients import project_clients_status, sync_project_clients, sync_user_clients
+
+    if args.clients_command == "user-sync":
+        result = sync_user_clients(
+            home=args.home,
+            clients=args.clients,
+            adopt=args.adopt,
+            dry_run=args.dry_run,
+            check=args.check,
+        )
+        _json_print(result)
+        return 2 if args.check and result["status"] != "passed" else 0
+
+    root = _root(args.project_root)
+    if args.clients_command == "status":
+        _json_print(project_clients_status(root))
+        return 0
+
+    result = sync_project_clients(
+        root,
+        clients=args.clients,
+        profile_name=args.profile,
+        force=args.force,
+        dry_run=args.dry_run,
+        check=args.check,
+        manage_gitignore=args.gitignore,
+    )
+    _json_print(result)
+    return 2 if args.check and result["status"] != "passed" else 0
 
 
 def main(argv: list[str] | None = None) -> int:

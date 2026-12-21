@@ -1,7 +1,7 @@
 ---
 name: rtl-design
 version: 1
-description: Plan and implement bounded RTL changes with reset, handshake and evidence checks.
+description: Plan and implement bounded RTL changes with reset, handshake and evidence checks (playbook; delegate isolated RTL edits to soc-rtl-designer).
 ---
 
 # RTL Design

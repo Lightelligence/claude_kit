@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "MCP_TIMEOUT": "600000",
+    "ENABLE_TOOL_SEARCH": "true"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git log:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git branch:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git fetch:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git cat-file:*)",
+      "Bash(git check-ignore *)",
+      "Bash(ls:*)",
+      "Bash(rg:*)",
+      "Bash(bazel:*)",
+      "Bash(tree:*)",
+      "Bash(find:*)",
+      "Bash(jq:*)",
+      "Bash(file:*)",
+      "Bash(wc:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(sed -n:*)",
+      "mcp__xverif__xverif_ping",
+      "mcp__xverif__xverif_tools",
+      "mcp__xverif__xverif_tool_help",
+      "mcp__xverif__xverif_debug_list_actions",
+      "mcp__xverif__xverif_cov_list_actions",
+      "mcp__xverif__xverif_debug_get_schema",
+      "mcp__xverif__xverif_cov_get_schema"
+    ],
+    "deny": [
+      "Bash(xcelium:*)",
+      "Bash(dc_shell:*)",
+      "Bash(yosys:*)"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "claude-kit",
+    "soc-lsp",
+    "atlassian-dc",
+    "xverif"
+  ],
+  "disabledMcpjsonServers": [
+    "silicon-crew:gen-asic-memmap",
+    "silicon-crew:gen-memwrap",
+    "silicon-crew:excel-yml-gen",
+    "silicon-crew:crg-req-to-design",
+    "silicon-crew:crg-gen",
+    "silicon-crew:cr-tree-diag-gen",
+    "silicon-crew:soc-openroad",
+    "soc-integrate-bazel",
+    "silicon-crew:yml2reg"
+  ],
+  "skillOverrides": {
+    "soc-build": "off",
+    "rtl-dv-context": "off",
+    "cr-tree-diag-gen": "name-only",
+    "crg-gen": "name-only",
+    "crg-req-to-design": "name-only",
+    "excel-yml-gen": "name-only",
+    "gen-asic-memmap": "name-only",
+    "soc-openroad": "name-only",
+    "soc-integrate": "name-only",
+    "soc-integrate-bazel": "name-only",
+    "soc-pipeline": "name-only",
+    "vibe-soc-loop": "name-only",
+    "xverif-admin": "name-only"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$CLAUDE_ENV_FILE\" ] && echo \"export XWIKI_DIR=\\\"${PROJ_DIR:-$CLAUDE_PROJECT_DIR}/docs/xwiki\\\"\" >> \"$CLAUDE_ENV_FILE\"; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR/.claude/scripts/xwiki_hook.py\"",
+            "timeout": 60,
+            "statusMessage": "Checking this session's xwiki changes..."
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR/.claude/scripts/xwiki_hook.py\"",
+            "timeout": 60,
+            "statusMessage": "Checking this session's xwiki changes..."
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mkdir -p \"$CLAUDE_PROJECT_DIR/out/logs\" && python3 -c 'import json,sys,datetime\ns=sys.stdin.read()\nd={}\ntry: d=json.loads(s)\nexcept Exception: d={\"hook_event_name\":\"PreCompact\",\"unparsed\":len(s)}\nprint(datetime.datetime.now().isoformat(timespec=\"seconds\"),d.get(\"hook_event_name\"),d.get(\"trigger\"),d.get(\"session_id\"),d.get(\"cwd\"),sep=\"\\t\")' >> \"$CLAUDE_PROJECT_DIR/out/logs/compact.log\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mkdir -p \"$CLAUDE_PROJECT_DIR/out/logs\" && python3 -c 'import json,sys,datetime\ns=sys.stdin.read()\nd={}\ntry: d=json.loads(s)\nexcept Exception: d={\"hook_event_name\":\"PostCompact\",\"unparsed\":len(s)}\nprint(datetime.datetime.now().isoformat(timespec=\"seconds\"),d.get(\"hook_event_name\"),d.get(\"trigger\"),d.get(\"session_id\"),d.get(\"cwd\"),sep=\"\\t\")' >> \"$CLAUDE_PROJECT_DIR/out/logs/compact.log\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$CLAUDE_PROJECT_DIR/.claude/scripts/check_mr_rules.py\"",
+            "timeout": 10,
+            "statusMessage": "Checking MR rules..."
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "code-review@claude-plugins-official": false,
+    "caveman@caveman": false
+  },
+  "autoMemoryEnabled": true
+}

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from claude_kit.core import KitError, _front_matter, discover_profile, doctor, find_project_root, resource_root, role_catalog, skill_catalog
-from claude_kit.deployment import _link_fingerprint, attach_project
+from claude_kit.deployment import _link_fingerprint, attach_project, bootstrap_project
 
 
 class DeploymentTests(unittest.TestCase):
@@ -743,6 +743,316 @@ skills = []
         for entry in skill_catalog():
             self.assertTrue((self.root / ".claude/skills" / entry["id"]).resolve().is_relative_to(copy))
 
+
+    def test_gitignore_attached_handles_compact_and_mixed_dirs(self):
+        vendored = self.root / "third_party/claude_kit"
+        shutil.copytree(Path(__file__).resolve().parents[1] / "src", vendored / "src")
+        (vendored / "bin").mkdir(parents=True)
+        launcher = Path(__file__).resolve().parents[1] / "bin/claude-kit"
+        shutil.copy2(launcher, vendored / "bin/claude-kit")
+        # Create a custom project skill in .claude/skills alongside kit skill
+        custom_skill = self.root / ".claude/skills/project-custom/SKILL.md"
+        custom_skill.parent.mkdir(parents=True)
+        custom_skill.write_text("---\nname: project-custom\ndescription: Custom\n---\n", encoding="utf-8")
+        manifest = self.write_manifest('''schema_version = 1
+manage_profile = true
+manage_mcp = true
+kit_path = "third_party/claude_kit"
+roles = ["reviewer"]
+skills = ["rtl-design"]
+clients = ["claude", "opencode", "agy"]
+gitignore_generated = true
+gitignore_attached = true
+''')
+        attach_project(self.root, manifest=manifest)
+        gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        claude_gi_text = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
+        # Root .gitignore stays compact and delegates `.claude/*` attached ignores to `.claude/.gitignore`
+        self.assertIn("/.claude/.gitignore", gi_text)
+        self.assertIn("/.agents/", gi_text)
+        self.assertNotIn("/.claude/skills/", gi_text)
+        self.assertNotIn("/.claude/agents/", gi_text)
+        # Skills dir is mixed so only kit-attached rtl-design is ignored, not custom project skill
+        self.assertIn("/skills/rtl-design", claude_gi_text)
+        self.assertNotIn("/skills/\n", claude_gi_text)
+        self.assertNotIn("project-custom", claude_gi_text)
+        # Agents dir has only kit wrapper, so compact dir pattern is emitted
+        self.assertIn("/agents/", claude_gi_text)
+
+    def test_bootstrap_shared_mode_keeps_git_status_minimal_and_recovers(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        dry = bootstrap_project(self.root, skills="rtl-design", roles="reviewer", dry_run=True)
+        self.assertEqual(dry["status"], "planned")
+        self.assertEqual(dry["mode"], "shared")
+        self.assertFalse((self.root / ".claude/kit-attachment.toml").exists())
+
+        res = bootstrap_project(self.root, skills="rtl-design", roles="reviewer")
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(
+            res["committed_files"],
+            [".claude/kit-attachment.toml", ".claude/project.toml", ".gitignore", ".mcp.json"],
+        )
+
+        st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
+        tracked_candidates = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
+        self.assertEqual(
+            tracked_candidates,
+            [
+                "?? .claude/kit-attachment.toml",
+                "?? .claude/project.toml",
+                "?? .gitignore",
+                "?? .mcp.json",
+            ],
+        )
+
+        # Stage & commit the 4 minimal files, wipe all generated artifacts, re-attach and verify clean git status
+        subprocess.run(["git", "config", "user.email", "ci@example.invalid"], cwd=self.root, check=True)
+        subprocess.run(["git", "config", "user.name", "CI"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init kit"], cwd=self.root, check=True)
+
+        for rel in (".agents", ".opencode", ".claude/skills", ".claude/agents"):
+            target = self.root / rel
+            if target.exists() or target.is_symlink():
+                shutil.rmtree(target)
+        for rel in ("AGENTS.md", ".claude/.gitignore", ".claude/kit-state.json", ".claude/clients-state.json"):
+            target = self.root / rel
+            if target.exists() or target.is_symlink():
+                target.unlink()
+
+        attach_project(self.root, manifest=".claude/kit-attachment.toml")
+        self.assertTrue((self.root / ".agents/plugins/kit/mcp_config.json").is_file())
+        self.assertTrue((self.root / ".opencode/opencode.json").is_file())
+        self.assertFalse((self.root / ".codex").exists())
+        self.assertTrue((self.root / ".claude/skills/rtl-design/SKILL.md").is_file())
+        st_after = subprocess.run(["git", "status", "--short"], cwd=self.root, text=True, capture_output=True, check=True)
+        self.assertEqual(st_after.stdout.strip(), "")
+
+    def test_framework_configs_merge_overlays_and_reconcile_mcp_lists(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        (self.root / ".claude").mkdir(parents=True)
+        (self.root / ".claude/project.toml").write_text('schema_version = 1\n[project]\nid = "demo"\n', encoding="utf-8")
+        (self.root / ".claude/settings.overlay.json").write_text(
+            json.dumps(
+                {
+                    "permissions": {
+                        "allow": ["Bash(python3 scripts/custom.py:*)"],
+                        "deny": ["WebFetch(domain:internal.example)"],
+                    },
+                    "enabledMcpjsonServers": ["soc-build-bazel", "soc-integrate-bazel"],
+                    "skillOverrides": {"soc-syn-pr": "name-only", "xverif-admin": None},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.root / ".claude/mcp.overlay.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "soc-build-bazel": {
+                            "type": "stdio",
+                            "command": "sh",
+                            "args": [".claude/scripts/build.sh"],
+                        },
+                        "xverif": {"env": {"XVERIF_MCP_BACKEND": "lsf"}},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.root / ".claude/mcp-catalog.overlay.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "soc-build-bazel": {
+                            "type": "stdio",
+                            "command": "sh",
+                            "args": [".claude/scripts/build.sh"],
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        (self.root / ".claude/tool-profiles.overlay.json").write_text(
+            json.dumps(
+                {
+                    "profiles": {
+                        "default": {"servers": {"$add": ["soc-build-bazel"]}},
+                        "rtl": {"servers": {"$replace": ["claude-kit", "soc-build-bazel"]}},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        manifest = self.write_manifest(
+            '''schema_version = 1
+manage_profile = false
+manage_mcp = false
+roles = []
+skills = []
+framework = "soc"
+framework_configs = ["settings", "mcp", "mcp-catalog", "tool-profiles"]
+clients = ["claude", "opencode", "agy"]
+gitignore_generated = true
+gitignore_attached = true
+'''
+        )
+        res = attach_project(self.root, manifest=manifest)
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(attach_project(self.root, manifest=manifest)["changed"], [])
+
+        settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertIn("Bash(python3 scripts/custom.py:*)", settings["permissions"]["allow"])
+        self.assertIn("Bash(git log:*)", settings["permissions"]["allow"])
+        self.assertIn("WebFetch(domain:internal.example)", settings["permissions"]["deny"])
+        self.assertIn("soc-build-bazel", settings["enabledMcpjsonServers"])
+        self.assertIn("soc-integrate-bazel", settings["enabledMcpjsonServers"])
+        # Enabling a server in overlay automatically removes it from disabledMcpjsonServers
+        self.assertNotIn("soc-integrate-bazel", settings["disabledMcpjsonServers"])
+        self.assertEqual(settings["skillOverrides"]["soc-syn-pr"], "name-only")
+        self.assertNotIn("xverif-admin", settings["skillOverrides"])
+
+        mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))
+        self.assertIn("soc-build-bazel", mcp["mcpServers"])
+        self.assertEqual(mcp["mcpServers"]["xverif"]["env"], {"XVERIF_MCP_BACKEND": "lsf"})
+        self.assertEqual(mcp["mcpServers"]["xverif"]["command"], "sh")
+
+        profiles = json.loads((self.root / ".claude/tool-profiles.json").read_text(encoding="utf-8"))
+        self.assertIn("soc-build-bazel", profiles["profiles"]["default"]["servers"])
+        self.assertEqual(profiles["profiles"]["rtl"]["servers"], ["claude-kit", "soc-build-bazel"])
+
+        # Projected clients reflect the merged configs
+        oc = json.loads((self.root / ".opencode/opencode.json").read_text(encoding="utf-8"))
+        self.assertTrue(oc["mcp"]["soc-build-bazel"]["enabled"])
+        self.assertTrue(oc["mcp"]["soc-integrate-bazel"]["enabled"])
+        self.assertFalse(oc["mcp"]["silicon-crew-crg-gen"]["enabled"])
+        agy = json.loads((self.root / ".agents/plugins/kit/mcp_config.json").read_text(encoding="utf-8"))
+        self.assertIn("soc-build-bazel", agy["mcpServers"])
+        self.assertTrue(agy["mcpServers"]["crg-gen"]["disabled"])
+
+        # Generated configs are gitignored; root .gitignore stays compact while `.claude/.gitignore` holds `.claude/*` ignores
+        gi_text = (self.root / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("/.mcp.json", gi_text)
+        self.assertIn("/.claude/.gitignore", gi_text)
+        self.assertNotIn("/.claude/settings.json", gi_text)
+        claude_gi_text = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
+        for generated in ("/settings.json", "/mcp-catalog.json", "/tool-profiles.json"):
+            self.assertIn(generated, claude_gi_text)
+        # Mixed nested directories collapse kit-only subtrees recursively without hiding project files
+        (self.root / ".claude/skills/project-custom").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/skills/project-custom/SKILL.md").write_text("---\nname: project-custom\ndescription: Custom\n---\n", encoding="utf-8")
+        (self.root / ".claude/docs").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/docs/README.md").write_text("# Project docs\n", encoding="utf-8")
+        attach_project(self.root, manifest=manifest)
+        claude_gi_mixed = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
+        self.assertIn("/docs/tools/", claude_gi_mixed)
+        self.assertNotIn("/docs/tools/xverif.md", claude_gi_mixed)
+        self.assertIn("/skills/xwiki/", claude_gi_mixed)
+        self.assertNotIn("/skills/xwiki/SKILL.md", claude_gi_mixed)
+        self.assertNotIn("project-custom", claude_gi_mixed)
+        st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
+        tracked = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
+        self.assertEqual(
+            tracked,
+            [
+                "?? .claude/docs/README.md",
+                "?? .claude/kit-attachment.toml",
+                "?? .claude/mcp-catalog.overlay.json",
+                "?? .claude/mcp.overlay.json",
+                "?? .claude/project.toml",
+                "?? .claude/settings.overlay.json",
+                "?? .claude/skills/project-custom/SKILL.md",
+                "?? .claude/tool-profiles.overlay.json",
+                "?? .gitignore",
+            ],
+        )
+
+        # Manual tampering of a generated config raises conflict instead of silently clobbering
+        (self.root / ".claude/settings.json").write_text('{"tampered": true}\n', encoding="utf-8")
+        with self.assertRaisesRegex(KitError, "conflicts"):
+            attach_project(self.root, manifest=manifest)
+
+    def test_bootstrap_framework_soc_synthesizes_all_configs_with_minimal_git_footprint(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        res = bootstrap_project(self.root, framework="soc")
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(
+            res["committed_files"],
+            [".claude/kit-attachment.toml", ".claude/project.toml", ".gitignore"],
+        )
+        for rel in (
+            ".claude/settings.json",
+            ".mcp.json",
+            ".claude/mcp-catalog.json",
+            ".claude/tool-profiles.json",
+            ".opencode/opencode.json",
+            ".agents/plugins/kit/mcp_config.json",
+        ):
+            self.assertTrue((self.root / rel).is_file(), rel)
+            self.assertFalse((self.root / rel).is_symlink(), rel)
+        st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
+        tracked = sorted(ln.strip() for ln in st.stdout.splitlines() if ln.strip())
+        self.assertEqual(
+            tracked,
+            [
+                "?? .claude/kit-attachment.toml",
+                "?? .claude/project.toml",
+                "?? .gitignore",
+            ],
+        )
+
+    def test_framework_bundles_filter_files_mcp_and_hidden_aliases(self):
+        git_init = subprocess.run(["git", "init", "-q"], cwd=self.root, text=True, capture_output=True)
+        self.assertEqual(git_init.returncode, 0, git_init.stderr)
+
+        (self.root / ".claude").mkdir(parents=True)
+        (self.root / ".claude/project.toml").write_text('schema_version = 1\n[project]\nid = "demo"\n', encoding="utf-8")
+        manifest = self.write_manifest(
+            '''schema_version = 1
+manage_profile = false
+manage_mcp = false
+roles = []
+skills = []
+framework = "soc"
+framework_bundles = ["core", "bazel"]
+framework_configs = ["settings", "mcp", "mcp-catalog", "tool-profiles"]
+clients = ["claude", "opencode", "agy"]
+gitignore_generated = true
+gitignore_attached = true
+
+[aliases.skills.legacy-alias]
+resource = "rtl-dv-kit"
+description = "Deprecated compatibility alias."
+hidden = true
+'''
+        )
+        res = attach_project(self.root, manifest=manifest)
+        self.assertEqual(res["status"], "passed")
+        self.assertTrue((self.root / ".claude/agents/soc-reviewer.md").is_symlink())
+        self.assertTrue((self.root / ".claude/agents/soc-integrator.md").is_symlink())
+        self.assertTrue((self.root / ".claude/rules/22_toolchain_bazel.md").is_symlink())
+        # Excluded bundles are not attached
+        self.assertFalse((self.root / ".claude/agents/soc-crg-engineer.md").exists())
+        self.assertFalse((self.root / ".claude/agents/soc-pd-engineer.md").exists())
+        self.assertFalse((self.root / ".claude/skills/soc-build").exists())
+        self.assertFalse((self.root / ".claude/skills/crg-gen").exists())
+        self.assertFalse((self.root / ".claude/skills/xwiki").exists())
+        self.assertFalse((self.root / ".claude/scripts/tests").exists())
+        # MCP servers filtered to core + bazel
+        mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+        self.assertEqual(sorted(mcp), ["atlassian-dc", "claude-kit", "soc-integrate-bazel", "soc-lsp", "xverif"])
+        settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(settings["disabledMcpjsonServers"], ["soc-integrate-bazel"])
+        # Hidden skill alias exists in .claude/skills but is not projected to .agents/skills
+        self.assertTrue((self.root / ".claude/skills/legacy-alias/SKILL.md").is_file())
+        self.assertFalse((self.root / ".agents/skills/legacy-alias").exists())
 
 if __name__ == "__main__":
     unittest.main()

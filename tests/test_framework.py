@@ -62,11 +62,11 @@ class FrameworkTests(unittest.TestCase):
 
     def test_inactive_project_exclusions_survive_kit_versions(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = self.project(Path(temp), 'framework_exclude = [".claude/mcp-requirements.txt"]\n')
-            override = root / '.claude/mcp-requirements.txt'
+            root = self.project(Path(temp), 'framework_exclude = [".claude/project-legacy-override.txt"]\n')
+            override = root / '.claude/project-legacy-override.txt'
             override.write_text('project-specific-pins\n')
             preview = attach_project(root, manifest='.claude/kit-attachment.toml', dry_run=True)
-            self.assertEqual(preview['inactive_framework_exclusions'], ['.claude/mcp-requirements.txt'])
+            self.assertEqual(preview['inactive_framework_exclusions'], ['.claude/project-legacy-override.txt'])
             self.assertEqual(override.read_text(), 'project-specific-pins\n')
             attach_project(root, manifest='.claude/kit-attachment.toml')
             self.assertFalse(override.is_symlink())
@@ -161,3 +161,22 @@ class FrameworkTests(unittest.TestCase):
                         sync.run(write=True)
             self.assertEqual(source.read_text(), 'shared original')
             self.assertTrue(alias.is_symlink())
+
+    def test_framework_manifest_matches_disk_and_bundles_partition_all_files(self):
+        fw_root = resource_root() / 'framework/soc'
+        manifest = json.loads((fw_root / 'manifest.json').read_text(encoding='utf-8'))
+        disk_files = sorted(
+            p.relative_to(fw_root).as_posix()
+            for p in (fw_root / '.claude').rglob('*')
+            if p.is_file() and '__pycache__' not in p.parts
+        )
+        self.assertFalse(any(p.endswith('openai.yaml') for p in disk_files))
+        bundles = manifest['bundles']
+        seen: list[str] = []
+        for bundle_files in bundles.values():
+            seen.extend(bundle_files)
+        self.assertEqual(len(seen), len(set(seen)), 'bundle files must be disjoint')
+        self.assertEqual(sorted(seen), disk_files)
+        default_files = sorted(f for b in manifest['default_bundles'] for f in bundles[b])
+        self.assertEqual(manifest['files'], default_files)
+        self.assertNotIn('dev', manifest['default_bundles'])

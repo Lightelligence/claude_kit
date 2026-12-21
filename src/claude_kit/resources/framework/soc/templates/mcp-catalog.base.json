@@ -1,0 +1,147 @@
+{
+  "mcpServers": {
+    "silicon-crew:soc-build": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/soc-build/mcp_server.py"
+      ]
+    },
+    "silicon-crew:soc-integrate": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/soc-integrate/mcp_server.py"
+      ]
+    },
+    "silicon-crew:yml2reg": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/yml2reg/mcp_server.py"
+      ]
+    },
+    "silicon-crew:gen-asic-memmap": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/gen-asic-memmap/mcp_server.py"
+      ]
+    },
+    "silicon-crew:gen-memwrap": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/gen-memwrap/mcp_server.py"
+      ]
+    },
+    "silicon-crew:excel-yml-gen": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/excel-yml-gen/mcp_server.py"
+      ]
+    },
+    "silicon-crew:crg-req-to-design": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/crg-req-to-design/mcp_server.py"
+      ]
+    },
+    "silicon-crew:crg-gen": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/crg-gen/mcp_server.py"
+      ]
+    },
+    "silicon-crew:cr-tree-diag-gen": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/cr-tree-diag-gen/mcp_server.py"
+      ]
+    },
+    "silicon-crew:soc-openroad": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/soc-openroad/mcp_server.py"
+      ]
+    },
+    "drawio": {
+      "type": "http",
+      "url": "https://mcp.draw.io/mcp"
+    },
+    "soc-integrate-bazel": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "repo_root=$(git rev-parse --show-toplevel) || exit; exec \"$repo_root/.claude/scripts/run_mcp_python.sh\" \"$repo_root/$1\"",
+        "mcp-launcher",
+        ".claude/skills/soc-integrate-bazel/mcp_server.py"
+      ]
+    },
+    "xverif": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        ".claude/scripts/xverif_mcp.sh"
+      ]
+    },
+    "claude-kit": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        ".claude/kit-mcp.sh"
+      ]
+    },
+    "soc-lsp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        ".claude/scripts/run_mcp_python.sh",
+        ".claude/skills/soc-lsp/mcp_server.py"
+      ]
+    },
+    "atlassian-dc": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        ".claude/scripts/atlassian_mcp.sh"
+      ]
+    }
+  }
+}
