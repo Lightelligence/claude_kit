@@ -68,6 +68,7 @@
     ".claude/scripts/tests/test_loop_context.py",
     ".claude/scripts/tests/test_loop_state_core.py",
     ".claude/scripts/tests/test_loop_state_repair.py",
+    ".claude/scripts/tests/test_soc_lsp_enhanced.py",
     ".claude/scripts/tests/test_soc_lsp_parse.py",
     ".claude/scripts/tests/test_soc_lsp_refresh.py",
     ".claude/scripts/tests/test_sync_loop_state_entrypoints.py",
