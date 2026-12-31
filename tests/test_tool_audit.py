@@ -204,17 +204,17 @@ class ToolAuditTests(unittest.TestCase):
         vendored = self.root / "third_party/claude_kit"
         shutil.copytree(Path(__file__).resolve().parents[1] / "src", vendored / "src")
         templates = resource_root() / "templates"
-        manifest = self.write(".claude/kit-attachment.toml", (templates / "kit-attachment.dv-minimal.toml").read_text())
+        manifest = self.write(".claude/kit-attachment.toml", (templates / "kit-attachment.rtl-focused.toml").read_text())
         attached = attach_project(self.root, manifest=manifest)
-        self.assertEqual(len(attached["skills"]), 4)
+        self.assertEqual(len(attached["skills"]), 3)
         self.assertEqual(attached["roles"], [])
         self.assertFalse((self.root / ".mcp.json").exists())
-        profiles = json.loads((templates / "tool-profiles.dv-minimal.json").read_text())
+        profiles = json.loads((resource_root() / "framework/soc/templates/tool-profiles.base.json").read_text())
         self.write(".claude/tool-profiles.json", profiles)
         names = {s for p in profiles["profiles"].values() for s in p["servers"]}
         self.write(".claude/mcp-catalog.json", {"mcpServers": {n: {"command": n} for n in names}})
-        self.assertEqual(len(select_tool_profile(self.root, "daily")["mcpServers"]), 3)
-        self.assertEqual(audit_project(self.root, "debug")["summary"]["skills_present"], 4)
+        self.assertEqual(len(select_tool_profile(self.root, "rtl")["mcpServers"]), 2)
+        self.assertEqual(audit_project(self.root, "rtl")["summary"]["skills_present"], 3)
 
 
 if __name__ == "__main__":
