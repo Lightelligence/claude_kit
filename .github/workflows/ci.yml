@@ -46,6 +46,9 @@ jobs:
         if: runner.os == 'Linux'
         run: python -B -m unittest discover -s src/claude_kit/resources/framework/soc/.claude/scripts/tests -p test_loop_context.py -v
 
+      - name: Verify plugin surface (zero companion overlap)
+        run: python -B scripts/claude_kit_plugin.py doctor
+
       - name: Smoke installed CLI
         run: |
           claude-kit version

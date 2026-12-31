@@ -9,17 +9,13 @@ import sys
 import tempfile
 import unittest
 
-from claude_kit.adaptations import export_adapted
+from claude_kit.core import resource_root
 
 
 class IntegrationContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.directory.cleanup)
-        target = Path(cls.directory.name) / 'adapted'
-        export_adapted(target)
-        cls.script = target / 'source/.agents/skills/soc-integrate/scripts/soc_integrate.py'
+        cls.script = resource_root() / 'framework/soc/.claude/skills/soc-integrate/scripts/soc_integrate.py'
         spec = importlib.util.spec_from_file_location('tested_integrate', cls.script)
         cls.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.module)

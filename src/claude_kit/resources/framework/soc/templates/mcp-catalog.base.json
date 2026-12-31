@@ -114,13 +114,6 @@
         ".claude/skills/soc-integrate-bazel/mcp_server.py"
       ]
     },
-    "xverif": {
-      "type": "stdio",
-      "command": "sh",
-      "args": [
-        ".claude/scripts/xverif_mcp.sh"
-      ]
-    },
     "claude-kit": {
       "type": "stdio",
       "command": "sh",

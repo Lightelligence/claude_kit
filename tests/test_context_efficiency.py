@@ -31,13 +31,13 @@ class ContextEfficiencyTests(unittest.TestCase):
             self.assertTrue((root / ".claude/skills/rtl-dv-kit/SKILL.md").is_file())
             self.assertFalse((root / ".claude/skills/rtl-dv-context").exists())
 
-    def test_legacy_and_duplicate_requests_load_guidance_once(self):
+    def test_duplicate_requests_load_guidance_once(self):
         path, profile = load_profile(FIXTURE)
         canonical = resolve_context(FIXTURE, path, profile, ["reviewer"], ["common"],
                                     "review reset", ["rtl-dv-kit"])
         repeated = resolve_context(FIXTURE, path, profile, ["reviewer", "reviewer"],
                                    ["common", "common"], "review reset",
-                                   ["rtl-dv-context", "rtl-dv-kit", "rtl-dv-context"])
+                                   ["rtl-dv-kit", "rtl-dv-kit"])
         self.assertEqual(repeated, canonical)
         self.assertEqual(len({s["path"] for s in repeated[1]["sources"]}),
                          len(repeated[1]["sources"]))
@@ -55,10 +55,10 @@ class ContextEfficiencyTests(unittest.TestCase):
         path, profile = load_profile(FIXTURE)
         with patch("claude_kit.core.skill_catalog", wraps=skill_catalog) as catalog:
             resolve_context(FIXTURE, path, profile, [], [], "review",
-                            ["rtl-dv-kit", "rtl-dv-context", "rtl-dv-review"])
+                            ["rtl-dv-kit", "rtl-design"])
             catalog.assert_called_once()
 
-    def test_legacy_plus_canonical_owner_is_rejected_before_writes(self):
+    def test_removed_legacy_skill_is_rejected_before_writes(self):
         for selection in ('skills = ["rtl-dv-context", "rtl-dv-kit"]\n',
                           'skills = ["rtl-dv-context"]\nframework = "soc"\n'):
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as directory:
@@ -68,7 +68,7 @@ class ContextEfficiencyTests(unittest.TestCase):
                 manifest.write_text('schema_version = 1\nmanage_profile = false\n'
                                     'manage_mcp = false\nroles = []\n' + selection)
                 with patch("claude_kit.deployment.os.replace") as replace:
-                    with self.assertRaisesRegex(KitError, "Duplicate skill selection"):
+                    with self.assertRaisesRegex(KitError, "Unknown skill"):
                         attach_project(root, manifest=manifest)
                     replace.assert_not_called()
                 self.assertFalse((root / ".claude/skills").exists())
@@ -81,27 +81,10 @@ class ContextEfficiencyTests(unittest.TestCase):
                                     None, workflow["summary"])
                 for identifier in plan["skills"]:
                     self.assertIn(identifier, {e["id"] for e in skill_catalog()})
-                if workflow["id"] in {"dv-change", "debug", "review"}:
-                    self.assertNotIn("rtl-dv-regression", plan["skills"])
-                    self.assertNotIn("rtl-dv-evidence", plan["skills"])
-                    self.assertNotIn("rtl-dv-kit", plan["skills"])
                 for check in plan["check_plan"]:
                     if check["category"] in {"simulation", "regression", "coverage", "synthesis", "cdc"}:
                         self.assertFalse(check["recommended"])
                         self.assertTrue(check["requires_confirmation"])
-
-    def test_explicit_legacy_attachment_remains_usable_and_idempotent(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / ".claude").mkdir()
-            manifest = root / ".claude/kit-attachment.toml"
-            manifest.write_text('schema_version = 1\nmanage_profile = false\n'
-                                'manage_mcp = false\nroles = []\n'
-                                'skills = ["rtl-dv-context"]\n', encoding="utf-8")
-            attach_project(root, manifest=manifest)
-            legacy = root / ".claude/skills/rtl-dv-context/SKILL.md"
-            self.assertEqual(legacy.read_text(encoding="utf-8"), integration_skill())
-            self.assertEqual(attach_project(root, manifest=manifest)["changed"], [])
 
     def test_old_vendored_catalog_without_new_skill_is_unchanged(self):
         with tempfile.TemporaryDirectory() as directory:

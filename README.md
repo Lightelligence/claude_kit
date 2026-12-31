@@ -1,16 +1,44 @@
-# claude_kit
-
-[Long-term memory](docs/memory.md): bounded project task checkpoints, checked
-updates and native auto-memory setup without adding MCP discovery overhead.
-
-Requirement-driven DV: [AI assistant DV flow and upstream assessment (Chinese)](docs/ai-dv-flow.zh-CN.md)
-and [DV evidence CLI](docs/command-reference.md#requirement-level-dv-evidence).
-`dv snapshot/report` adds source-bound evidence readiness per requirement,
-configuration and case while reusing the project's runner and xverif.
+# claude_kit — RTL / SoC Design & Integration Plugin (`v0.4.0`)
 
 [English] | [简体中文](README.zh-CN.md)
 
-A reusable Claude Code kit for RTL and DV engineering.
+Clean, standalone **RTL / SoC Design & Integration Plugin** for **Codex**, **Claude Code**, **Antigravity CLI (`agy`)**, and **OpenCode v2** — distributed via [Lightelligence/dv-plugins](https://github.com/Lightelligence/dv-plugins).
+
+## Plugin Architecture & Zero-Overlap Ecosystem
+
+`claude_kit` focuses strictly on **RTL design, SoC integration, CRG/register/memmap/memwrap generators, OpenROAD PD handoff, 14 protocol/VIP packs, and the lightweight `soc-lsp` MCP server**:
+
+- **16 RTL/SoC Skills (`skills/`)**: `rtl-design`, `protocol-vip`, `crg-req-to-design`, `crg-gen`, `cr-tree-diag-gen`, `yml2reg`, `excel-yml-gen`, `gen-asic-memmap`, `gen-memwrap`, `lib-db-gen`, `soc-build`, `soc-integrate`, `soc-integrate-bazel`, `soc-openroad`, `soc-pipeline`, `vibe-soc-loop`.
+- **Lightweight Default MCP (`soc-lsp`)**: Enabled by default via `scripts/claude_kit_plugin.py serve-lsp` (SystemVerilog/Verilog workspace + UVM index with optional `pyslang` backend). Heavy `silicon-crew` generator MCP servers are opt-in on demand via `scripts/claude_kit_plugin.py serve <name>` or `opencode --with-generators`.
+- **Clean Companion Boundaries**:
+  - DV methodology, testplans, coverage, performance sign-off & GLS/CSR/reset/heartbeat checks live exclusively in [Lightelligence/dv-methodology-kit](https://github.com/Lightelligence/dv-methodology-kit).
+  - FSDB waveform, VDB coverage, bit/entry, log, SVA & `xwiki` live exclusively in [Lightelligence/xverif-plugin](https://github.com/Lightelligence/xverif-plugin).
+
+### Quick Install as a Plugin (via `Lightelligence/dv-plugins`)
+
+```bash
+# Codex
+codex plugin marketplace add Lightelligence/dv-plugins
+codex plugin add claude-kit@lightelligence
+
+# Claude Code
+claude plugin marketplace add Lightelligence/dv-plugins
+claude plugin install claude-kit@lightelligence
+
+# Antigravity CLI
+agy plugin install https://github.com/Lightelligence/claude_kit
+
+# Plugin health check & OpenCode v2 config
+python3 scripts/claude_kit_plugin.py doctor
+python3 scripts/claude_kit_plugin.py opencode
+```
+
+---
+
+## Legacy CLI & Project Attachment Reference
+
+[Long-term memory](docs/memory.md): bounded project task checkpoints, checked
+updates and native auto-memory setup without adding MCP discovery overhead.
 
 For everyday tool choice, RTL/DV prompts, and context-efficient workflows, read
 the [engineer's tool-selection guide](docs/tool-selection.md).
@@ -57,12 +85,9 @@ The repository currently provides a runnable Python MVP with:
 - profile, manifest, artifact, and evidence schemas;
 - an optional project-adapter template;
 - a read-only stdio MCP bridge;
-- a version-pinned xverif provider contract with Claude-facing xverif, xverif-admin, x-npi, xsimdebug and xwiki skills;
 - a task planner that maps work to roles, skills, packs, project commands, and evidence gates;
 - project initialization templates;
 - fixtures and automated tests.
-
-Maintainers can [stage and compare vibe_soc updates](docs/upstream-updates.md)
 without rewriting consumer MCP settings. The bundled snapshot is source material;
 upstream server and skill activation remains subject to compatibility tests.
 

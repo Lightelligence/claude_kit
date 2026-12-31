@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "claude-kit",
+  "version": "0.4.0",
+  "description": "Clean RTL/SoC Design & Integration Plugin: 16 RTL/CRG/register/memmap/integration/PD skills, 14 protocol/VIP packs, Verilog coding rules, and lightweight soc-lsp MCP (with on-demand silicon-crew generators).",
+  "author": {
+    "name": "Lightelligence"
+  },
+  "homepage": "https://github.com/Lightelligence/claude_kit",
+  "repository": "https://github.com/Lightelligence/claude_kit",
+  "license": "MIT",
+  "keywords": [
+    "asic",
+    "rtl",
+    "soc",
+    "verilog",
+    "systemverilog",
+    "crg",
+    "registers",
+    "integration",
+    "soc-lsp",
+    "protocols"
+  ]
+}

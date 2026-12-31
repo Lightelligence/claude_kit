@@ -12,17 +12,13 @@ from datetime import datetime
 from types import ModuleType
 from unittest.mock import patch
 
-from claude_kit.adaptations import export_adapted
+from claude_kit.core import resource_root
 
 
 class CrgContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.directory.cleanup)
-        target = Path(cls.directory.name) / 'adapted'
-        export_adapted(target)
-        cls.scripts = target / 'source/.agents/skills/crg-gen/scripts'
+        cls.scripts = resource_root() / 'framework/soc/.claude/skills/crg-gen/scripts'
 
     def setUp(self):
         # Exercise the real data-dict generator/model without requiring PyYAML.

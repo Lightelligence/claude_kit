@@ -8,28 +8,6 @@
         "soc-lsp"
       ]
     },
-    "dv": {
-      "description": "DV editing; choose compile or simulation explicitly",
-      "servers": [
-        "claude-kit",
-        "soc-lsp"
-      ]
-    },
-    "debug": {
-      "description": "Existing waveforms, coverage, bit and SVA analysis",
-      "servers": [
-        "claude-kit",
-        "xverif"
-      ]
-    },
-    "dv-debug": {
-      "description": "DV tools plus existing-evidence debug",
-      "servers": [
-        "claude-kit",
-        "soc-lsp",
-        "xverif"
-      ]
-    },
     "registers": {
       "description": "Register RTL, RAL, headers and documentation generation",
       "servers": [
@@ -75,7 +53,6 @@
         "claude-kit",
         "soc-integrate-bazel",
         "soc-lsp",
-        "xverif",
         "atlassian-dc",
         "drawio",
         "silicon-crew:yml2reg",

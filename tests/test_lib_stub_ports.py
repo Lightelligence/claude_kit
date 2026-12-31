@@ -5,17 +5,13 @@ import sys
 import tempfile
 import unittest
 
-from claude_kit.adaptations import export_adapted
+from claude_kit.core import resource_root
 
 
 class LibraryStubPortsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.directory.cleanup)
-        target = Path(cls.directory.name) / 'adapted'
-        export_adapted(target)
-        path = target / 'source/.agents/skills/lib-db-gen/scripts/lib_db_gen.py'
+        path = resource_root() / 'framework/soc/.claude/skills/lib-db-gen/scripts/lib_db_gen.py'
         spec = importlib.util.spec_from_file_location('tested_lib_stub', path)
         cls.module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = cls.module

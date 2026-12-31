@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "claude-kit",
+  "displayName": "RTL / SoC Design Kit (claude-kit)",
+  "version": "0.4.0",
+  "description": "Clean RTL/SoC design, CRG, register/memmap/memwrap generators, SoC integration, OpenROAD PD handoff, 14 protocol packs, and lightweight soc-lsp MCP.",
+  "author": {
+    "name": "Lightelligence"
+  },
+  "homepage": "https://github.com/Lightelligence/claude_kit",
+  "repository": "https://github.com/Lightelligence/claude_kit",
+  "suggestedPrompts": [
+    "Design and review a bounded RTL change following Verilog coding rules and reset/handshake invariants",
+    "Generate register RTL, headers, and docs from YAML using yml2reg",
+    "Use soc-lsp to inspect module hierarchy, definitions, and diagnostics in this SystemVerilog workspace"
+  ]
+}

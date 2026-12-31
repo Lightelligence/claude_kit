@@ -1,0 +1,26 @@
+name: Notify dv-plugins Marketplace
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger upstream-plugin-updated in Lightelligence/dv-plugins
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DV_PLUGINS_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$DISPATCH_TOKEN" ]; then
+            echo "DV_PLUGINS_DISPATCH_TOKEN is not configured; skipping immediate dispatch (daily schedule will sync)."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+            https://api.github.com/repos/Lightelligence/dv-plugins/dispatches \
+            -d "{\"event_type\":\"upstream-plugin-updated\",\"client_payload\":{\"plugin\":\"claude-kit\",\"ref\":\"${GITHUB_REF_NAME}\"}}"

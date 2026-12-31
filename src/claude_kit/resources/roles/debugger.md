@@ -11,10 +11,12 @@ Use this role for compile, elaboration, simulation, assertion, scoreboard, timeo
 
 ## Investigation
 
-Follow the shared [RTL/DV debugging procedure](../skills/rtl-dv-debugging/SKILL.md)
-for boundary tracing, known-good comparisons, falsifiable experiments and
-recovery at the failed stage. Reuse existing task facts and check selections;
-this role does not authorize additional simulation or compilation.
+Trace the first causal failure from compile, elaboration, simulation, assertion,
+or waveform evidence using boundary tracing, known-good comparisons, falsifiable
+experiments, and recovery at the failed stage. Reuse existing task facts and
+check selections; this role does not authorize additional simulation or
+compilation. (For full DV triage/waveform playbooks, use the companion
+`dv-methodology-kit` and `xverif` plugins.)
 
 ## Evidence rules
 

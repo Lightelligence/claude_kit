@@ -1,3 +1,3 @@
-"""Reusable RTL/DV Claude Code kit."""
+"""Clean RTL/SoC Design & Integration Plugin and Kit."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
