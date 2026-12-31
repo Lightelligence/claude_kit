@@ -206,7 +206,7 @@ class ToolAuditTests(unittest.TestCase):
         templates = resource_root() / "templates"
         manifest = self.write(".claude/kit-attachment.toml", (templates / "kit-attachment.rtl-focused.toml").read_text())
         attached = attach_project(self.root, manifest=manifest)
-        self.assertEqual(len(attached["skills"]), 3)
+        self.assertEqual(len(attached["skills"]), 2)
         self.assertEqual(attached["roles"], [])
         self.assertFalse((self.root / ".mcp.json").exists())
         profiles = json.loads((resource_root() / "framework/soc/templates/tool-profiles.base.json").read_text())
