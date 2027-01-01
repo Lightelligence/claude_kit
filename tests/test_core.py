@@ -59,9 +59,10 @@ class CoreTests(unittest.TestCase):
         self.assertIn("protocols.chi", {item["id"] for item in pack_catalog()})
         self.assertIn("protocols.axi4lite", {item["id"] for item in pack_catalog()})
         self.assertIn("rtl-design", {item["id"] for item in skill_catalog()})
-        self.assertIn("rtl-dv-evidence", {item["id"] for item in skill_catalog()})
-        self.assertIn("xverif", {item["id"] for item in skill_catalog()})
-        self.assertIn("xverif", {item["id"] for item in provider_catalog()})
+        self.assertIn("protocol-vip", {item["id"] for item in skill_catalog()})
+        self.assertIn("rtl-dv-kit", {item["id"] for item in skill_catalog()})
+        self.assertNotIn("xverif", {item["id"] for item in skill_catalog()})
+        self.assertEqual(provider_catalog(), [])
 
     def test_workflow_catalog_resolves_task_plan(self) -> None:
         self.assertIn("debug", {item["id"] for item in workflow_catalog()})
@@ -79,7 +80,7 @@ class CoreTests(unittest.TestCase):
         self.assertIn("debugger", plan["roles"])
         self.assertIn("protocols.apb", plan["recommended_packs"])
         self.assertIn("source_revision", plan["missing_facts"])
-        self.assertIn("rtl-dv-debugging", plan["skills"])
+        self.assertIn("rtl-dv-kit", plan["skills"])
         self.assertTrue(plan["skill_sources"])
         self.assertEqual(plan["check_plan"][0]["name"], "inspect")
         self.assertEqual(plan["kind"], "rtl-dv-workflow-plan")
@@ -432,14 +433,14 @@ class CoreTests(unittest.TestCase):
             ["reviewer"],
             ["common", "protocols.apb"],
             "review APB reset behavior",
-            ["rtl-dv-context", "rtl-dv-review"],
+            ["rtl-dv-kit", "rtl-design"],
         )
         self.assertIn("review APB reset behavior", context)
         self.assertIn("APB Guidance", context)
         self.assertIn("RTL/DV Claude Kit", context)
-        self.assertIn("RTL/DV Review", context)
+        self.assertIn("RTL Design", context)
         self.assertEqual(manifest["project"], "minimal_fixture")
-        self.assertEqual(manifest["skills"], ["rtl-dv-kit", "rtl-dv-review"])
+        self.assertEqual(manifest["skills"], ["rtl-dv-kit", "rtl-design"])
         self.assertTrue(manifest["sources"])
         self.assertTrue(all(item["sha256"] for item in manifest["sources"]))
         _, default_manifest = resolve_context(FIXTURE, profile_path, profile, None, None, "use profile defaults")
@@ -814,22 +815,11 @@ class CoreTests(unittest.TestCase):
     def test_sync_materializes_all_skills(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             created = sync_project_skills(Path(directory))
-            self.assertGreaterEqual(len(created), 7)
+            self.assertEqual(len(created), 3)
             self.assertTrue((Path(directory) / ".claude/skills/rtl-design/SKILL.md").is_file())
-            self.assertTrue((Path(directory) / ".claude/skills/rtl-dv-evidence/SKILL.md").is_file())
-
-    def test_sync_materializes_nested_upstream_skill_support_files(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            sync_project_skills(root)
-            self.assertTrue((root / ".claude/skills/xverif/SKILL.md").is_file())
-            self.assertTrue((root / ".claude/skills/xverif/references/core/execution-model.md").is_file())
-            self.assertTrue((root / ".claude/skills/xverif-admin/references/mcp/overview.md").is_file())
-            self.assertTrue((root / ".claude/skills/x-npi/scripts/examples/apb_summary.py").is_file())
-            prompt = root / ".claude/skills/xwiki/references/prompts/bt/prompts/backpressure.md"
-            self.assertTrue(prompt.is_file())
-            self.assertTrue(prompt.read_text(encoding="utf-8").endswith("\n"))
-            self.assertFalse(prompt.read_text(encoding="utf-8").endswith("\n\n"))
+            self.assertTrue((Path(directory) / ".claude/skills/protocol-vip/SKILL.md").is_file())
+            self.assertTrue((Path(directory) / ".claude/skills/rtl-dv-kit/SKILL.md").is_file())
+            self.assertFalse((Path(directory) / ".claude/skills/xverif").exists())
 
     def test_sync_ignores_interpreter_generated_skill_caches(self) -> None:
         from claude_kit.core import _skill_targets

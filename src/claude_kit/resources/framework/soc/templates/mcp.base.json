@@ -25,13 +25,6 @@
         ".claude/skills/soc-lsp/mcp_server.py"
       ]
     },
-    "xverif": {
-      "type": "stdio",
-      "command": "sh",
-      "args": [
-        ".claude/scripts/xverif_mcp.sh"
-      ]
-    },
     "atlassian-dc": {
       "type": "stdio",
       "command": "sh",

@@ -7,17 +7,13 @@ import sys
 import tempfile
 import unittest
 
-from claude_kit.adaptations import export_adapted
+from claude_kit.core import resource_root
 
 
 class MakeFilelistTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temp.cleanup)
-        exported = Path(cls.temp.name) / 'adapted'
-        export_adapted(exported)
-        cls.base = exported / 'source/.agents/skills/soc-build'
+        cls.base = resource_root() / 'framework/soc/.claude/skills/soc-build'
         # Unit-test only the wrapper/CLI boundary without importing FastMCP,
         # tool backends or starting an EDA process. Runtime MCP is tested on ETX.
         tree = ast.parse((cls.base / 'mcp_server.py').read_text(encoding='utf-8'))

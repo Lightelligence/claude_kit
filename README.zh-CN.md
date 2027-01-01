@@ -1,11 +1,44 @@
-# claude_kit
-
-[长期记忆](docs/memory.md)：通用机制留在 kit，任务状态留在项目；按需恢复，
-校验版本后更新，不增加 MCP 工具发现开销。
+# claude_kit — RTL / SoC 设计与集成 Plugin (`v0.4.0`)
 
 [English](README.md) | 简体中文
 
-面向 RTL / DV 工程的可复用 Claude Code kit。
+干净、独立的 **RTL / SoC 设计与集成 Plugin**，原生兼容 **Codex**、**Claude Code**、**Antigravity CLI (`agy`)** 与 **OpenCode v2**，统一通过 [Lightelligence/dv-plugins](https://github.com/Lightelligence/dv-plugins) 市场即插即用安装。
+
+## 插件定位与零重复边界
+
+`claude_kit` 严格聚焦于 **RTL 设计、SoC 集成、CRG/寄存器/地址映射/内存封装生成器、OpenROAD PD 交付、14 个通用协议知识包与轻量 `soc-lsp` MCP 服务**：
+
+- **16 个纯净 RTL/SoC Skills（`skills/`）**：`rtl-design`、`protocol-vip`、`crg-req-to-design`、`crg-gen`、`cr-tree-diag-gen`、`yml2reg`、`excel-yml-gen`、`gen-asic-memmap`、`gen-memwrap`、`lib-db-gen`、`soc-build`、`soc-integrate`、`soc-integrate-bazel`、`soc-openroad`、`soc-pipeline`、`vibe-soc-loop`。
+- **默认仅启用轻量 `soc-lsp` MCP**：通过 `scripts/claude_kit_plugin.py serve-lsp` 跨项目即插即用启动（含 SystemVerilog/UVM 索引与可选 `pyslang` 后端）；重型 `silicon-crew` 生成器 MCP 按需通过 `scripts/claude_kit_plugin.py serve <name>` 或 `opencode --with-generators` 启用。
+- **与其他插件零重复**：
+  - DV 方法论、Testplan、覆盖率、Performance Sign-off 及 GLS/CSR/Reset/Heartbeat 专项检查由 [Lightelligence/dv-methodology-kit](https://github.com/Lightelligence/dv-methodology-kit) 独占提供；
+  - FSDB 波形、VDB 覆盖率、位运算/解码、日志、SVA 与 `xwiki` 由 [Lightelligence/xverif-plugin](https://github.com/Lightelligence/xverif-plugin) 独占提供。
+
+### 四端即插即用安装（通过 `Lightelligence/dv-plugins`）
+
+```bash
+# Codex
+codex plugin marketplace add Lightelligence/dv-plugins
+codex plugin add claude-kit@lightelligence
+
+# Claude Code
+claude plugin marketplace add Lightelligence/dv-plugins
+claude plugin install claude-kit@lightelligence
+
+# Antigravity CLI
+agy plugin install https://github.com/Lightelligence/claude_kit
+
+# 插件健康检查 & OpenCode v2 配置生成
+python3 scripts/claude_kit_plugin.py doctor
+python3 scripts/claude_kit_plugin.py opencode
+```
+
+---
+
+## CLI 与项目 Attach 参考
+
+[长期记忆](docs/memory.md)：通用机制留在 kit，任务状态留在项目；按需恢复，
+校验版本后更新，不增加 MCP 工具发现开销。
 
 日常工具选择、RTL/DV prompt 与节省上下文的方法，参见
 [工程师工具选择指南](docs/tool-selection.zh-CN.md)。
@@ -39,7 +72,6 @@ claude_kit 把通用 RTL/DV roles、protocol/VIP packs、项目 profile、repo-l
 - profile、manifest、artifact 和 evidence schema；
 - 可选 project adapter template；
 - 默认只读的 stdio MCP bridge；
-- 固定上游版本的 xverif provider 契约，以及 xverif、xverif-admin、x-npi、xsimdebug、xwiki Claude skills；
 - `plan` workflow planner：把任务映射到 roles、skills、protocol/VIP packs、项目命令和 evidence gates；
 - project init 模板；
 - fixture 和自动化测试。

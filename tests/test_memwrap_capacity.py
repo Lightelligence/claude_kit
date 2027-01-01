@@ -6,16 +6,12 @@ import unittest
 import math
 import tempfile
 from datetime import datetime
-from claude_kit.adaptations import export_adapted
+from claude_kit.core import resource_root
 
 class CapacityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(temporary.cleanup)
-        output = Path(temporary.name) / 'adapted'
-        export_adapted(output)
-        SOURCE = output / 'source/.agents/skills/gen-memwrap/scripts/gen_memwrap.py'
+        SOURCE = resource_root() / 'framework/soc/.claude/skills/gen-memwrap/scripts/gen_memwrap.py'
         tree=ast.parse(SOURCE.read_text(encoding='utf-8'))
         fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='match_macro')
         fn.returns=None

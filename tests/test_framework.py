@@ -31,7 +31,7 @@ class FrameworkTests(unittest.TestCase):
                 self.assertFalse((root / '.mcp.json').exists())
                 self.assertEqual(json.loads((root / '.claude/soc-lsp.json').read_text())['bazel_target'], f'//benches/p{i}:bench')
                 for rel in ('.claude/agents/soc-reviewer.md', '.claude/scripts/dv_log_evidence.py', '.claude/skills/soc-lsp/mcp_server.py',
-                            '.claude/scripts/atlassian_mcp.sh', '.claude/scripts/xverif_mcp.sh'):
+                            '.claude/scripts/atlassian_mcp.sh'):
                     self.assertTrue((root / rel).is_symlink())
                     cross_drive = root.resolve().drive.casefold() != resource_root().resolve().drive.casefold()
                     self.assertEqual(os.path.isabs(os.readlink(root / rel)), cross_drive)
@@ -86,7 +86,7 @@ class FrameworkTests(unittest.TestCase):
                 self.assertFalse((root / '.claude/agents').exists())
 
     def test_framework_and_catalog_overlap_fails_before_writes(self):
-        for identifier in ('xwiki', 'rtl-dv-kit'):
+        for identifier in ('rtl-dv-kit',):
             with self.subTest(skill=identifier), tempfile.TemporaryDirectory() as temp:
                 root = self.project(Path(temp))
                 manifest = root / '.claude/kit-attachment.toml'

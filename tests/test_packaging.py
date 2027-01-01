@@ -63,11 +63,8 @@ sys.path.insert(0, sys.argv[1])
 
 import claude_kit
 from claude_kit.core import evidence_template, resource_root, role_catalog, skill_catalog
-from claude_kit.upstream import bundled_snapshot
 
 resources = resource_root()
-snapshot_root = bundled_snapshot()
-snapshot = json.loads((snapshot_root / "manifest.json").read_text(encoding="utf-8"))
 files = sorted(
     path.relative_to(resources).as_posix()
     for path in resources.rglob("*")
@@ -81,12 +78,6 @@ print(json.dumps({
     "role_count": len(role_catalog()),
     "skill_count": len(skill_catalog()),
     "evidence_template": json.loads(evidence_template())["schema_version"],
-    "snapshot_commit": snapshot["commit"],
-    "snapshot_source_files": sorted(
-        path.relative_to(resources).as_posix()
-        for path in (snapshot_root / "source").rglob("*")
-        if path.is_file()
-    ),
 }))
 """
 
@@ -186,11 +177,6 @@ class InstalledDistributionTests(unittest.TestCase):
         self.assertGreater(payload["role_count"], 0)
         self.assertGreater(payload["skill_count"], 0)
         self.assertEqual(payload["evidence_template"], 1)
-        self.assertRegex(payload["snapshot_commit"], r"^[0-9a-f]{40}$")
-        self.assertEqual(
-            payload["snapshot_source_files"],
-            [name for name in self.expected_resources if name.startswith("upstream/vibe_soc/source/")],
-        )
 
     def test_installed_wheel_resources_and_version(self) -> None:
         payload = self._install_wheel_and_probe(self.wheel, "wheel-install")

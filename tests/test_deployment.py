@@ -98,23 +98,23 @@ manage_profile = false
 manage_mcp = false
 roles = []
 skills = []
-[aliases.skills.dv-review]
-resource = "rtl-dv-review"
-description = 'Review DV stimulus and checkers; do not run EDA.'
-scope = 'DV-only review. Read RTL only to understand the test contract.'
+[aliases.skills.rtl-custom]
+resource = "rtl-design"
+description = 'Review RTL reset and handshake contracts; do not run EDA.'
+scope = 'RTL-only scope. Read testbench only to verify interface contracts.'
 ''')
-        source = resource_root() / "skills/rtl-dv-review/SKILL.md"
+        source = resource_root() / "skills/rtl-design/SKILL.md"
         source_before = source.read_bytes()
         planned = attach_project(self.root, manifest=manifest, dry_run=True)
-        self.assertIn(".claude/skills/dv-review/SKILL.md", planned["changed"])
+        self.assertIn(".claude/skills/rtl-custom/SKILL.md", planned["changed"])
         self.assertFalse((self.root / ".claude/skills").exists())
         attach_project(self.root, manifest=manifest)
-        wrapper = self.root / ".claude/skills/dv-review/SKILL.md"
+        wrapper = self.root / ".claude/skills/rtl-custom/SKILL.md"
         metadata = _front_matter(wrapper)
-        self.assertEqual(metadata["name"], "dv-review")
-        self.assertEqual(metadata["description"], 'Review DV stimulus and checkers; do not run EDA.')
+        self.assertEqual(metadata["name"], "rtl-custom")
+        self.assertEqual(metadata["description"], 'Review RTL reset and handshake contracts; do not run EDA.')
         body = wrapper.read_text(encoding="utf-8")
-        self.assertIn("DV-only review", body)
+        self.assertIn("RTL-only scope", body)
         self.assertIn(source.as_posix(), body)
         self.assertEqual(source.read_bytes(), source_before)
         self.assertEqual(settings.read_bytes(), original_settings)
@@ -125,15 +125,15 @@ scope = 'DV-only review. Read RTL only to understand the test contract.'
         self.assertTrue(wrapper.read_text().endswith("User customization\n"))
 
     def test_scoped_alias_rejects_invalid_metadata_before_writes(self):
-        invalid = ('{resource="rtl-dv-review", command="bad"}',
-                   '{scope="DV only"}', '{resource=123}',
-                   '{resource="rtl-dv-review", description=123}',
-                   '{resource="rtl-dv-review", scope=""}',
-                   '{resource="rtl-dv-review", scope=' + json.dumps("x" * 2001) + '}')
+        invalid = ('{resource="rtl-design", command="bad"}',
+                   '{scope="RTL only"}', '{resource=123}',
+                   '{resource="rtl-design", description=123}',
+                   '{resource="rtl-design", scope=""}',
+                   '{resource="rtl-design", scope=' + json.dumps("x" * 2001) + '}')
         for value in invalid:
             with self.subTest(value=value[:80]):
                 manifest = self.write_manifest('schema_version=1\nmanage_profile=false\nmanage_mcp=false\n'
-                                               '[aliases.skills]\ndv-review=' + value + '\n')
+                                               '[aliases.skills]\nrtl-custom=' + value + '\n')
                 with self.assertRaises(KitError):
                     attach_project(self.root, manifest=manifest)
                 self.assertFalse((self.root / ".claude/skills").exists())
@@ -142,15 +142,15 @@ scope = 'DV-only review. Read RTL only to understand the test contract.'
         manifest = self.write_manifest('''schema_version=1
 manage_profile=false
 manage_mcp=false
-[aliases.skills.rtl-dv-review]
-resource="rtl-dv-review"
-description="Project-scoped DV review"
-scope="Review DV only."
+[aliases.skills.rtl-design]
+resource="rtl-design"
+description="Project-scoped RTL design"
+scope="Edit RTL only."
 ''')
         attach_project(self.root, manifest=manifest)
-        wrapper = self.root / ".claude/skills/rtl-dv-review/SKILL.md"
+        wrapper = self.root / ".claude/skills/rtl-design/SKILL.md"
         self.assertFalse(wrapper.parent.is_symlink())
-        self.assertEqual(_front_matter(wrapper)["description"], "Project-scoped DV review")
+        self.assertEqual(_front_matter(wrapper)["description"], "Project-scoped RTL design")
 
     def test_vendored_role_wrapper_uses_catalog_summary(self):
         vendored = self.root / "third_party/claude_kit"
@@ -484,7 +484,7 @@ skills = []
 
     def test_folded_skill_descriptions_are_not_yaml_markers(self):
         entries = {entry["id"]: entry for entry in skill_catalog()}
-        for name in ("xwiki", "xverif", "xverif-admin"):
+        for name in ("rtl-design", "protocol-vip", "rtl-dv-kit"):
             self.assertGreater(len(entries[name]["description"]), 30)
             self.assertNotIn(entries[name]["description"], (">", "|"))
         source = self.root / "SKILL.md"
@@ -844,7 +844,7 @@ gitignore_attached = true
                         "deny": ["WebFetch(domain:internal.example)"],
                     },
                     "enabledMcpjsonServers": ["soc-build-bazel", "soc-integrate-bazel"],
-                    "skillOverrides": {"soc-syn-pr": "name-only", "xverif-admin": None},
+                    "skillOverrides": {"soc-syn-pr": "name-only", "soc-build": None},
                 }
             ),
             encoding="utf-8",
@@ -858,7 +858,7 @@ gitignore_attached = true
                             "command": "sh",
                             "args": [".claude/scripts/build.sh"],
                         },
-                        "xverif": {"env": {"XVERIF_MCP_BACKEND": "lsf"}},
+                        "soc-lsp": {"env": {"SOC_LSP_MODE": "fast"}},
                     }
                 }
             ),
@@ -915,12 +915,12 @@ gitignore_attached = true
         # Enabling a server in overlay automatically removes it from disabledMcpjsonServers
         self.assertNotIn("soc-integrate-bazel", settings["disabledMcpjsonServers"])
         self.assertEqual(settings["skillOverrides"]["soc-syn-pr"], "name-only")
-        self.assertNotIn("xverif-admin", settings["skillOverrides"])
+        self.assertNotIn("soc-build", settings["skillOverrides"])
 
         mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))
         self.assertIn("soc-build-bazel", mcp["mcpServers"])
-        self.assertEqual(mcp["mcpServers"]["xverif"]["env"], {"XVERIF_MCP_BACKEND": "lsf"})
-        self.assertEqual(mcp["mcpServers"]["xverif"]["command"], "sh")
+        self.assertEqual(mcp["mcpServers"]["soc-lsp"]["env"], {"SOC_LSP_MODE": "fast"})
+        self.assertEqual(mcp["mcpServers"]["soc-lsp"]["command"], "sh")
 
         profiles = json.loads((self.root / ".claude/tool-profiles.json").read_text(encoding="utf-8"))
         self.assertIn("soc-build-bazel", profiles["profiles"]["default"]["servers"])
@@ -951,8 +951,8 @@ gitignore_attached = true
         attach_project(self.root, manifest=manifest)
         claude_gi_mixed = (self.root / ".claude/.gitignore").read_text(encoding="utf-8")
         self.assertIn("/docs/tools/", claude_gi_mixed)
-        self.assertNotIn("/docs/tools/xverif.md", claude_gi_mixed)
-        self.assertIn("/skills/xwiki/", claude_gi_mixed)
+        self.assertNotIn("/docs/tools/soc-lsp.md", claude_gi_mixed)
+        self.assertIn("/skills/crg-gen/", claude_gi_mixed)
         self.assertNotIn("/skills/xwiki/SKILL.md", claude_gi_mixed)
         self.assertNotIn("project-custom", claude_gi_mixed)
         st = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.root, text=True, capture_output=True, check=True)
@@ -1047,9 +1047,9 @@ hidden = true
         self.assertFalse((self.root / ".claude/scripts/tests").exists())
         # MCP servers filtered to core + bazel
         mcp = json.loads((self.root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
-        self.assertEqual(sorted(mcp), ["atlassian-dc", "claude-kit", "soc-integrate-bazel", "soc-lsp", "xverif"])
+        self.assertEqual(sorted(mcp), ["atlassian-dc", "claude-kit", "soc-integrate-bazel", "soc-lsp"])
         settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(settings["disabledMcpjsonServers"], ["soc-integrate-bazel"])
+        self.assertEqual(sorted(settings["disabledMcpjsonServers"]), ["atlassian-dc", "soc-integrate-bazel"])
         # Hidden skill alias exists in .claude/skills but is not projected to .agents/skills
         self.assertTrue((self.root / ".claude/skills/legacy-alias/SKILL.md").is_file())
         self.assertFalse((self.root / ".agents/skills/legacy-alias").exists())

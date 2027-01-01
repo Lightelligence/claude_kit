@@ -32,14 +32,9 @@ simulator = "project-configured"
 
 [vip]
 
-# Optional external provider declaration. The project-owned .mcp.json still
-# supplies the command, paths, environment and license/scheduler settings.
-# [providers.xverif]
-# enabled = true
-# server = "xverif"
-# backend = "direct"
-# skills = ["xverif", "xverif-admin"]
-# required_tools = ["xverif_tools", "xverif_debug_get_schema", "xverif_debug_query"]
+# Companion plugins (installed via Lightelligence/dv-plugins):
+#   - dv-methodology-kit: DV lifecycle, performance, coverage, GLS/CSR/reset & anti-fake-pass gates
+#   - xverif: FSDB waveform, VDB coverage, bit/entry, log & SVA MCP server + skills
 
 # Optional project adapter:
 # [adapter]

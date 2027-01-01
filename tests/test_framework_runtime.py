@@ -72,9 +72,8 @@ class FrameworkRuntimeTests(unittest.TestCase):
         credentials = self.root / 'fixture.env'
         credentials.write_text('# Test fixture; no credentials required\n')
         env = dict(os.environ, HOME=str(self.root), MCP_ATLASSIAN_ENV_FILE=str(credentials),
-                   MCP_ATLASSIAN_BIN=str(fake), XVERIF_HOME=str(self.root), XVERIF_PYTHON=str(fake))
-        for name, expected in [('atlassian_mcp.sh', '--probe\n'),
-                               ('xverif_mcp.sh', '-m\nxverif_mcp.server\n--probe\n')]:
+                   MCP_ATLASSIAN_BIN=str(fake))
+        for name, expected in [('atlassian_mcp.sh', '--probe\n')]:
             with self.subTest(launcher=name):
                 result = subprocess.run(['bash', str(scripts / name), '--probe'], env=env,
                                         capture_output=True, text=True, timeout=10)

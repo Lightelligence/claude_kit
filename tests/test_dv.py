@@ -240,10 +240,10 @@ class DvEvidenceTests(unittest.TestCase):
             self.assertEqual(process.returncode, 0, process.stderr)
             self.assertEqual(json.loads(process.stdout)["schema_version"], 1)
 
-    def test_skill_references_sync_to_consumer(self):
+    def test_skill_sync_to_consumer(self):
         sync_project_skills(self.root)
-        reference = self.root / ".claude/skills/dv-engineering/references/requirement-flow.md"
-        self.assertTrue(reference.is_file())
+        skill = self.root / ".claude/skills/rtl-design/SKILL.md"
+        self.assertTrue(skill.is_file())
 
 
 if __name__ == "__main__":

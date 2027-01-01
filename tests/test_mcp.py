@@ -116,7 +116,7 @@ class McpTests(unittest.TestCase):
             process.stdin.flush()
             providers_response = read_frame(process.stdout)
             providers = json.loads(providers_response["result"]["content"][0]["text"])
-            self.assertEqual(providers[0]["id"], "xverif")
+            self.assertEqual(providers, [])
 
             process.stdin.write(frame({
                 "jsonrpc": "2.0",
@@ -177,7 +177,7 @@ class McpTests(unittest.TestCase):
                     "arguments": {
                         "roles": ["reviewer"],
                         "packs": ["common"],
-                        "skills": ["rtl-dv-context"],
+                        "skills": ["rtl-dv-kit"],
                         "task": "review APB",
                     },
                 },

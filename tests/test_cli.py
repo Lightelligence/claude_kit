@@ -27,17 +27,8 @@ class CliTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 entries = {entry["id"]: entry for entry in json.loads(result.stdout)}
-                self.assertIn("xverif", entries)
-                self.assertTrue(any(ord(c) > 127 for c in entries["xverif"]["description"]))
-
-    def test_export_adapted_is_explicit_and_does_not_activate(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "adapted"
-            result = self.run_cli("upstream", "export-adapted", "--output", str(output))
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout)["status"], "exported_not_activated")
-            self.assertTrue((output / "adaptation.json").is_file())
-            self.assertFalse((output / ".mcp.json").exists())
+                self.assertIn("rtl-design", entries)
+                self.assertIn("protocol-vip", entries)
 
     def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -64,32 +55,13 @@ class CliTests(unittest.TestCase):
         self.assertIn("rtl-design\tPlan and implement", skills_text.stdout)
         providers = self.run_cli("list", "providers", "--json")
         self.assertEqual(providers.returncode, 0, providers.stderr)
-        self.assertEqual(json.loads(providers.stdout)[0]["id"], "xverif")
+        self.assertEqual(json.loads(providers.stdout), [])
         evidence = self.run_cli(
             "evidence", "check", "--project-root", str(FIXTURE),
             "--file", "out/evidence.json", "--strict", "--json",
         )
         self.assertEqual(evidence.returncode, 0, evidence.stderr)
         self.assertEqual(json.loads(evidence.stdout)["status"], "passed")
-
-    def test_xverif_docs_explain_vendor_environment_boundary(self) -> None:
-        english = (ROOT / "docs" / "xverif-integration.md").read_text(encoding="utf-8")
-        chinese = (ROOT / "docs" / "xverif-integration.zh-CN.md").read_text(encoding="utf-8")
-        self.assertIn("ordinary Claude Code shell does not need to export", english)
-        self.assertIn("explicit simulation is selected", english)
-        self.assertIn("A separate `simmer` process cannot", english)
-        self.assertIn("retroactively update", english)
-        self.assertIn("does not auto-run a simulation", english)
-        self.assertIn("Native/runtime compatibility preflight", english)
-        self.assertIn("output.view=guide", english)
-        self.assertIn("native binary predates the action-guide", english)
-        self.assertIn("contract. Rebuild the native", english)
-        self.assertIn("普通 Claude Code shell 不需要手工 export", chinese)
-        self.assertIn("显式选择 simulation", chinese)
-        self.assertIn("单独启动的 `simmer` 进程不能回头更新", chinese)
-        self.assertIn("不会为了准备环境而自动运行 simulation", chinese)
-        self.assertIn("Native/runtime 版本兼容性 preflight", chinese)
-        self.assertIn("output.view=guide", chinese)
 
     def test_plan_routes_workflow_and_reports_gates(self) -> None:
         workflows = self.run_cli("list", "workflows", "--json")
@@ -195,7 +167,7 @@ class CliTests(unittest.TestCase):
                 "--pack",
                 "protocols.apb",
                 "--skill",
-                "rtl-dv-context",
+                "rtl-dv-kit",
                 "--task",
                 "check APB",
                 "--output",
