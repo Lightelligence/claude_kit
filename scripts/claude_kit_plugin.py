@@ -159,7 +159,7 @@ def run_doctor(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
                 continue
             skills.append(child.name)
             if child.name in COMPANION_OWNED_SKILLS:
-                errors.append(f"skill '{child.name}' overlaps companion plugin; remove from claude-kit")
+                errors.append(f"skill '{child.name}' overlaps companion plugin; remove from rtl-kit")
         if not skills:
             errors.append("skills/ directory contains no skills")
 
@@ -179,7 +179,7 @@ def run_doctor(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 
     return {
         "ok": not errors,
-        "name": manifest_name or "claude-kit",
+        "name": manifest_name or "rtl-kit",
         "version": manifest_version or expected_version,
         "skill_count": len(skills),
         "skills": skills,

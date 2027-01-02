@@ -33,7 +33,7 @@ simulator = "project-configured"
 [vip]
 
 # Companion plugins (installed via Lightelligence/dv-plugins):
-#   - dv-methodology-kit: DV lifecycle, performance, coverage, GLS/CSR/reset & anti-fake-pass gates
+#   - dv-kit: DV lifecycle, performance, coverage, GLS/CSR/reset & anti-fake-pass gates
 #   - xverif: FSDB waveform, VDB coverage, bit/entry, log & SVA MCP server + skills
 
 # Optional project adapter:

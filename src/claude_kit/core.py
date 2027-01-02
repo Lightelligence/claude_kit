@@ -1756,7 +1756,7 @@ This project uses the reusable RTL/DV Claude kit.
 - Keep changes inside profile permissions. Execute only the requested checks through registered tools or declared `build.commands`, subject to the project's execution contract and required inputs.
 - Target, test and run selections are task-specific facts, not guaranteed profile fields. If multiple candidates remain and the request has not selected one, ask the engineer; do not invent an alias or silently choose a default or latest run.
 - Do not automatically run simulation, regression, coverage, synthesis or CDC after an edit. Reuse engineer selections already made for this task; a plan does not authorize its proposed checks.
-- Use optional external plugins/providers only when installed and configured (e.g., `dv-methodology-kit` for DV workflows and `xverif` for FSDB/VDB waveform & coverage queries).
+- Use optional external plugins/providers only when installed and configured (e.g., `dv-kit` for DV workflows and `xverif` for FSDB/VDB waveform & coverage queries).
 - Record commands, results, skipped checks and unresolved risks.
 - Do not claim verification without evidence.
 - Do not modify vendor/generated files unless the profile explicitly allows it.

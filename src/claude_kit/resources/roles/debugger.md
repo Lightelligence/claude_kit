@@ -16,7 +16,7 @@ or waveform evidence using boundary tracing, known-good comparisons, falsifiable
 experiments, and recovery at the failed stage. Reuse existing task facts and
 check selections; this role does not authorize additional simulation or
 compilation. (For full DV triage/waveform playbooks, use the companion
-`dv-methodology-kit` and `xverif` plugins.)
+`dv-kit` and `xverif` plugins.)
 
 ## Evidence rules
 

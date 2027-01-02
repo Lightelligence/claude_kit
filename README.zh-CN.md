@@ -1,4 +1,4 @@
-# claude_kit — RTL / SoC 设计与集成 Plugin (`v0.4.0`)
+# rtl-kit — RTL / SoC 设计与集成 Plugin (`v0.5.0`)
 
 [English](README.md) | 简体中文
 
@@ -6,12 +6,12 @@
 
 ## 插件定位与零重复边界
 
-`claude_kit` 严格聚焦于 **RTL 设计、SoC 集成、CRG/寄存器/地址映射/内存封装生成器、OpenROAD PD 交付、14 个通用协议知识包与轻量 `soc-lsp` MCP 服务**：
+`rtl-kit`（原 `claude_kit`）严格聚焦于 **RTL 设计、SoC 集成、CRG/寄存器/地址映射/内存封装生成器、OpenROAD PD 交付、14 个通用协议知识包与轻量 `soc-lsp` MCP 服务**：
 
 - **16 个纯净 RTL/SoC Skills（`skills/`）**：`rtl-design`、`protocol-vip`、`crg-req-to-design`、`crg-gen`、`cr-tree-diag-gen`、`yml2reg`、`excel-yml-gen`、`gen-asic-memmap`、`gen-memwrap`、`lib-db-gen`、`soc-build`、`soc-integrate`、`soc-integrate-bazel`、`soc-openroad`、`soc-pipeline`、`vibe-soc-loop`。
 - **默认仅启用轻量 `soc-lsp` MCP**：通过 `scripts/claude_kit_plugin.py serve-lsp` 跨项目即插即用启动（含 SystemVerilog/UVM 索引与可选 `pyslang` 后端）；重型 `silicon-crew` 生成器 MCP 按需通过 `scripts/claude_kit_plugin.py serve <name>` 或 `opencode --with-generators` 启用。
 - **与其他插件零重复**：
-  - DV 方法论、Testplan、覆盖率、Performance Sign-off 及 GLS/CSR/Reset/Heartbeat 专项检查由 [Lightelligence/dv-methodology-kit](https://github.com/Lightelligence/dv-methodology-kit) 独占提供；
+  - DV 方法论、Testplan、覆盖率、Performance Sign-off 及 GLS/CSR/Reset/Heartbeat 专项检查由 [Lightelligence/dv-kit](https://github.com/Lightelligence/dv-kit) 独占提供；
   - FSDB 波形、VDB 覆盖率、位运算/解码、日志、SVA 与 `xwiki` 由 [Lightelligence/xverif-plugin](https://github.com/Lightelligence/xverif-plugin) 独占提供。
 
 ### 四端即插即用安装（通过 `Lightelligence/dv-plugins`）
@@ -19,14 +19,14 @@
 ```bash
 # Codex
 codex plugin marketplace add Lightelligence/dv-plugins
-codex plugin add claude-kit@lightelligence
+codex plugin add rtl-kit@lightelligence
 
 # Claude Code
 claude plugin marketplace add Lightelligence/dv-plugins
-claude plugin install claude-kit@lightelligence
+claude plugin install rtl-kit@lightelligence
 
 # Antigravity CLI
-agy plugin install https://github.com/Lightelligence/claude_kit
+agy plugin install https://github.com/Lightelligence/rtl-kit
 
 # 插件健康检查 & OpenCode v2 配置生成
 python3 scripts/claude_kit_plugin.py doctor

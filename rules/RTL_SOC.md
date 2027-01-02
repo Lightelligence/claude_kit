@@ -1,11 +1,11 @@
-# RTL / SoC Design Kit Rules (`claude-kit`)
+# RTL / SoC Kit Rules (`rtl-kit`)
 
 This plugin provides **RTL design, SoC integration, CRG/register/memory generators, 14 protocol packs, and the lightweight `soc-lsp` MCP server**.
 
 ## Companion Plugin Boundaries (Zero Overlap)
-- **DV methodology, testplans, performance sign-off, coverage closure, GLS/CSR/reset/heartbeat checks**: provided by `dv-methodology-kit@lightelligence`.
+- **DV methodology, testplans, performance sign-off, coverage closure, GLS/CSR/reset/heartbeat checks**: provided by `dv-kit@lightelligence`.
 - **FSDB waveform, VDB coverage, bit/entry, log & SVA MCP tools (`xverif`, `x-npi`, `xsimdebug`, `xwiki`)**: provided by `xverif@lightelligence`.
-- Do not duplicate `dv-methodology-kit` rules or manually register duplicate `xverif` MCP servers here.
+- Do not duplicate `dv-kit` rules or manually register duplicate `xverif` MCP servers here.
 
 ## Navigation & Coding Guardrails
 - For SystemVerilog/Verilog (`.sv`, `.svh`, `.v`, `.vh`) navigation, prefer the default `soc-lsp` MCP server for symbol/definition/reference lookups and post-edit diagnostics; fall back to scoped `rg` for literal text or macro-heavy code.

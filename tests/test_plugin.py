@@ -26,7 +26,7 @@ class PluginSurfaceTests(unittest.TestCase):
         helper = _load_helper()
         report = helper.run_doctor(REPO_ROOT)
         self.assertTrue(report["ok"], f"doctor errors: {report['errors']}")
-        self.assertEqual(report["name"], "claude-kit")
+        self.assertEqual(report["name"], "rtl-kit")
         self.assertEqual(report["skill_count"], 16)
         self.assertEqual(report["default_mcp_servers"], ["soc-lsp"])
         self.assertIn("rtl-design", report["skills"])

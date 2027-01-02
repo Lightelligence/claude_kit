@@ -14,7 +14,7 @@ This file is shared by projects that pin claude_kit.
 - Simulation and regression require an explicit selection or delegation. Reuse existing approval for that exact scope; ask with command, target, test, cost and artifacts only when authorization is missing or scope expands. `commander` is not an automatic follow-up.
 - Mark simulation as `not run`, `skipped` or `blocked` when it has not started; reserve `passed` for a run with matching evidence.
 - Keep project-specific paths and target names in the project profile or adapter.
-- For DV methodology/sign-off and FSDB/VDB waveform queries, install the dedicated companion plugins (`dv-methodology-kit` and `xverif`) from `Lightelligence/dv-plugins` rather than duplicating their rules or MCP entries here.
+- For DV methodology/sign-off and FSDB/VDB waveform queries, install the dedicated companion plugins (`dv-kit` and `xverif`) from `Lightelligence/dv-plugins` rather than duplicating their rules or MCP entries here.
 - When a project profile declares `[artifacts.regression]`, use the read-only
   `discover_regression_artifacts` MCP tool to locate compile/simulation logs
   and `read_regression_artifact` to inspect a bounded log. Do not scan a

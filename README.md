@@ -1,4 +1,4 @@
-# claude_kit — RTL / SoC Design & Integration Plugin (`v0.4.0`)
+# rtl-kit — RTL / SoC Design & Integration Plugin (`v0.5.0`)
 
 [English] | [简体中文](README.zh-CN.md)
 
@@ -6,12 +6,12 @@ Clean, standalone **RTL / SoC Design & Integration Plugin** for **Codex**, **Cla
 
 ## Plugin Architecture & Zero-Overlap Ecosystem
 
-`claude_kit` focuses strictly on **RTL design, SoC integration, CRG/register/memmap/memwrap generators, OpenROAD PD handoff, 14 protocol/VIP packs, and the lightweight `soc-lsp` MCP server**:
+`rtl-kit` (formerly `claude_kit`) focuses strictly on **RTL design, SoC integration, CRG/register/memmap/memwrap generators, OpenROAD PD handoff, 14 protocol/VIP packs, and the lightweight `soc-lsp` MCP server**:
 
 - **16 RTL/SoC Skills (`skills/`)**: `rtl-design`, `protocol-vip`, `crg-req-to-design`, `crg-gen`, `cr-tree-diag-gen`, `yml2reg`, `excel-yml-gen`, `gen-asic-memmap`, `gen-memwrap`, `lib-db-gen`, `soc-build`, `soc-integrate`, `soc-integrate-bazel`, `soc-openroad`, `soc-pipeline`, `vibe-soc-loop`.
 - **Lightweight Default MCP (`soc-lsp`)**: Enabled by default via `scripts/claude_kit_plugin.py serve-lsp` (SystemVerilog/Verilog workspace + UVM index with optional `pyslang` backend). Heavy `silicon-crew` generator MCP servers are opt-in on demand via `scripts/claude_kit_plugin.py serve <name>` or `opencode --with-generators`.
 - **Clean Companion Boundaries**:
-  - DV methodology, testplans, coverage, performance sign-off & GLS/CSR/reset/heartbeat checks live exclusively in [Lightelligence/dv-methodology-kit](https://github.com/Lightelligence/dv-methodology-kit).
+  - DV methodology, testplans, coverage, performance sign-off & GLS/CSR/reset/heartbeat checks live exclusively in [Lightelligence/dv-kit](https://github.com/Lightelligence/dv-kit).
   - FSDB waveform, VDB coverage, bit/entry, log, SVA & `xwiki` live exclusively in [Lightelligence/xverif-plugin](https://github.com/Lightelligence/xverif-plugin).
 
 ### Quick Install as a Plugin (via `Lightelligence/dv-plugins`)
@@ -19,14 +19,14 @@ Clean, standalone **RTL / SoC Design & Integration Plugin** for **Codex**, **Cla
 ```bash
 # Codex
 codex plugin marketplace add Lightelligence/dv-plugins
-codex plugin add claude-kit@lightelligence
+codex plugin add rtl-kit@lightelligence
 
 # Claude Code
 claude plugin marketplace add Lightelligence/dv-plugins
-claude plugin install claude-kit@lightelligence
+claude plugin install rtl-kit@lightelligence
 
 # Antigravity CLI
-agy plugin install https://github.com/Lightelligence/claude_kit
+agy plugin install https://github.com/Lightelligence/rtl-kit
 
 # Plugin health check & OpenCode v2 config
 python3 scripts/claude_kit_plugin.py doctor
